@@ -28,6 +28,25 @@
     #contacts li span { margin-right: auto; overflow-wrap: anywhere; }
     video { display: block; width: 100%; max-height: 70vh; margin: .75rem 0; background: #0a0d11; border-radius: .4rem; }
     [hidden] { display: none !important; }
+    :root { background: #0c1019; color: #eef2ff; }
+    body { max-width: 58rem; padding: 3rem 1.25rem 5rem; }
+    header { padding-bottom: 1rem; border-bottom: 1px solid #263044; }
+    h1 { font-size: 2.4rem; letter-spacing: -.065em; }
+    header + p { color: #9ba9bf; max-width: 44rem; }
+    section { background: #151c2a; border-color: #293449; border-radius: 16px; padding: 1.4rem; box-shadow: 0 8px 24px #0002; }
+    label { color: #aab8d0; font-size: .85rem; font-weight: 600; }
+    button, input { border-radius: 9px; padding: .75rem 1rem; border-color: #35425a; }
+    input { background: #0e1420; }
+    input:focus-visible, button:focus-visible { outline: 2px solid #91a5ff; outline-offset: 2px; }
+    button { background: #25334d; transition: background .15s; }
+    button:hover:not(:disabled) { background: #34476a; }
+    button.primary, #copy, button[type="submit"] { background: #a7b6ff; color: #111a36; border-color: transparent; font-weight: 700; }
+    button.primary:hover:not(:disabled), #copy:hover, button[type="submit"]:hover { background: #c1ccff; }
+    #signal { border: 1px solid #35425a; border-radius: 999px; padding: .4rem .8rem; font-size: .8rem; }
+    #my-code { font-family: ui-monospace, monospace; font-size: .9rem; }
+    #contacts li { padding: .85rem 0; }
+    #version { position: fixed; bottom: 0; left: 0; padding: .75rem 1rem; color: #8997ae; font: 12px ui-monospace, monospace; background: #0c1019; border-top-right-radius: 10px; }
+    @media (max-width: 520px) { body { padding-top: 1.5rem; } section { padding: 1rem; } .row input { flex-basis: 100%; } }
   </style>
   <script defer src="peerjs-1.5.5.min.js"></script>
 </head>
@@ -63,6 +82,7 @@
     </div>
   </section>
   <p id="message" role="status"></p>
+  <footer id="version" aria-label="Application version">Control · v1.1.0</footer>
   <script type="module">
     const byId = (id) => document.getElementById(id);
     const signal = byId('signal');
