@@ -9,45 +9,52 @@
     body { max-width: 32rem; margin: 12vh auto; padding: 0 1rem; }
     main { background: #171d24; border: 1px solid #303a47; border-radius: .75rem; padding: 1.25rem; }
     h1 { margin: 0; }
-    a { color: #a8efcd; }
+    button { font: inherit; cursor: pointer; border: 0; border-radius: .4rem; padding: .6rem 1rem; background: #a8efcd; color: #13281e; }
   </style>
 </head>
 <body>
   <main>
     <h1>Control</h1>
-    <p id="status" role="status">Checking GitHub for the latest version…</p>
-    <p><a id="open" href="https://helpmeid.github.io/control/">Open Control</a></p>
+    <p id="status" role="status">Loading the latest Control app from GitHub…</p>
+    <button id="retry" type="button" hidden>Try again</button>
   </main>
   <script>
-    const status = document.getElementById('status');
-    const app = document.getElementById('open');
-    const source = 'https://api.github.com/repos/helpmeid/control/commits?path=index.html&per_page=1';
+    (() => {
+      const status = document.getElementById('status');
+      const retry = document.getElementById('retry');
+      const source = 'https://api.github.com/repos/helpmeid/control/contents/index.html?ref=main';
 
-    async function load() {
-      const destination = new URL(app.href);
-      try {
-        const response = await fetch(source, { signal: AbortSignal.timeout(4000), cache: 'no-store' });
-        if (!response.ok) throw new Error('GitHub request failed');
-        const commits = await response.json();
-        const revision = commits[0]?.sha;
-        if (/^[0-9a-f]{40}$/.test(revision)) destination.searchParams.set('v', revision);
-      } catch {
-        // The site can still load if GitHub's metadata API is temporarily unavailable.
-      }
-      if (location.origin === destination.origin) {
+      async function load() {
+        retry.hidden = true;
+        status.textContent = 'Loading the latest Control app from GitHub…';
         try {
-          const response = await fetch(destination, { method: 'HEAD', signal: AbortSignal.timeout(4000) });
-          if (!response.ok) throw new Error('Pages unavailable');
-        } catch {
-          status.textContent = 'Control could not be loaded. Check that GitHub Pages is published.';
-          return;
+          const response = await fetch(source, {
+            headers: { Accept: 'application/vnd.github+json' },
+            signal: AbortSignal.timeout(15000),
+            cache: 'no-store',
+          });
+          if (!response.ok) throw new Error('GitHub returned HTTP ' + response.status);
+          const file = await response.json();
+          if (file.encoding !== 'base64' || typeof file.content !== 'string') {
+            throw new Error('GitHub did not return the app file');
+          }
+          const bytes = Uint8Array.from(atob(file.content.replace(/\s/g, '')), (character) => character.charCodeAt(0));
+          const html = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+          if (!/^<!doctype html>/i.test(html.trimStart()) || !html.includes('id="my-code"')) {
+            throw new Error('The downloaded file is not the Control app');
+          }
+          document.open();
+          document.write(html);
+          document.close();
+        } catch (error) {
+          status.textContent = 'Could not download Control. Check your connection and access to GitHub, then try again. ' + error.message;
+          retry.hidden = false;
         }
       }
-      app.href = destination.href;
-      status.textContent = 'Opening Control…';
-      location.replace(destination.href);
-    }
-    load();
+
+      retry.addEventListener('click', load);
+      load();
+    })();
   </script>
 </body>
 </html>
