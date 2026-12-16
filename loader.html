@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Open Control</title>
+  <title>Control Loader</title>
   <style>
     :root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #101419; color: #edf2f7; }
     body { max-width: 32rem; margin: 12vh auto; padding: 0 1rem; }
@@ -15,43 +15,84 @@
 <body>
   <main>
     <h1>Control</h1>
-    <p id="status" role="status">Loading the latest Control app from GitHub…</p>
+    <p id="status" role="status">Loading the latest Control…</p>
     <button id="retry" type="button" hidden>Try again</button>
   </main>
   <script>
     (() => {
+      const root = 'https://raw.githubusercontent.com/helpmeid/control/';
+      const cacheKey = 'control-loader-cache-v2';
       const status = document.getElementById('status');
       const retry = document.getElementById('retry');
-      const source = 'https://api.github.com/repos/helpmeid/control/contents/index.html?ref=main';
+      const inline = code => code.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');
 
-      async function load() {
-        retry.hidden = true;
-        status.textContent = 'Loading the latest Control app from GitHub…';
+      async function read(url) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 30000);
         try {
-          const response = await fetch(source, {
-            headers: { Accept: 'application/vnd.github+json' },
-            signal: AbortSignal.timeout(15000),
-            cache: 'no-store',
+          const response = await fetch(url, {
+            cache: 'no-store', mode: 'cors', credentials: 'omit', signal: controller.signal,
           });
-          if (!response.ok) throw new Error('GitHub returned HTTP ' + response.status);
-          const file = await response.json();
-          if (file.encoding !== 'base64' || typeof file.content !== 'string') {
-            throw new Error('GitHub did not return the app file');
-          }
-          const bytes = Uint8Array.from(atob(file.content.replace(/\s/g, '')), (character) => character.charCodeAt(0));
-          const html = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-          if (!/^<!doctype html>/i.test(html.trimStart()) || !html.includes('id="my-code"')) {
-            throw new Error('The downloaded file is not the Control app');
-          }
-          document.open();
-          document.write(html);
-          document.close();
-        } catch (error) {
-          status.textContent = 'Could not download Control. Check your connection and access to GitHub, then try again. ' + error.message;
-          retry.hidden = false;
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          return await response.text();
+        } finally {
+          clearTimeout(timer);
         }
       }
 
+      async function build() {
+        const bust = '?update=' + Date.now();
+        const html = await read(root + 'main/index.html' + bust);
+        if (!/^<!doctype html>/i.test(html.trimStart()) || !html.includes('id="my-code"')) {
+          throw new Error('The Control app file could not be downloaded');
+        }
+        const page = new DOMParser().parseFromString(html, 'text/html');
+        const scripts = [...page.querySelectorAll('script[src]')];
+        const sources = await Promise.all(scripts.map(async script => {
+          const path = script.getAttribute('src');
+          if (path !== 'peerjs-1.5.5.min.js') throw new Error('Unknown app dependency');
+          const source = await read(root + 'main/' + path + bust);
+          if (!source.includes('window.Peer=')) throw new Error('The screen-share library could not be downloaded');
+          return source;
+        }));
+        scripts.forEach((script, index) => {
+          script.removeAttribute('src');
+          script.removeAttribute('defer');
+          script.removeAttribute('integrity');
+          script.removeAttribute('crossorigin');
+          script.textContent = inline(sources[index]);
+        });
+        return '<!doctype html>\n' + page.documentElement.outerHTML;
+      }
+
+      async function load() {
+        retry.hidden = true;
+        status.textContent = 'Loading the latest Control…';
+        let html;
+        let saved = false;
+        try {
+          html = await build();
+          try { localStorage.setItem(cacheKey, html); } catch {}
+        } catch (error) {
+          try { html = localStorage.getItem(cacheKey); } catch {}
+          if (!html) {
+            status.textContent = 'Could not load Control (' + error.message + '). Check your approved network connection and try again.';
+            retry.hidden = false;
+            return;
+          }
+          saved = true;
+        }
+        document.open();
+        document.write(html);
+        document.close();
+        if (saved) {
+          const warning = document.createElement('p');
+          warning.setAttribute('role', 'status');
+          warning.textContent = 'Using your saved copy. The latest update could not be downloaded. Reopen this file when your connection is available.';
+          warning.style.cssText = 'position:fixed;bottom:12px;left:12px;right:12px;z-index:10;padding:12px;background:#563c1b;color:white;border-radius:8px;font:14px system-ui';
+          document.body.appendChild(warning);
+        }
+      }
       retry.addEventListener('click', load);
       load();
     })();
