@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Control</title>
+  <style>
+    :root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #101419; color: #edf2f7; }
+    * { box-sizing: border-box; }
+    body { max-width: 62rem; margin: auto; padding: 2rem 1rem; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+    h1 { margin: 0; font-size: 2rem; letter-spacing: -.05em; }
+    h2 { margin: 0 0 .75rem; font-size: 1.15rem; }
+    p { line-height: 1.5; }
+    section { background: #171d24; border: 1px solid #303a47; padding: 1rem; margin-top: 1rem; border-radius: .75rem; }
+    label { display: block; margin-bottom: .35rem; }
+    button, input { font: inherit; padding: .55rem .75rem; border: 1px solid #455568; border-radius: .45rem; }
+    input { background: #101419; color: inherit; min-width: 0; }
+    button { cursor: pointer; background: #273441; color: inherit; }
+    button.primary { background: #a8efcd; color: #13281e; border-color: #a8efcd; font-weight: 650; }
+    button:disabled { opacity: .5; cursor: default; }
+    .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+    .row input { flex: 1 1 12rem; }
+    #signal, .muted { color: #bac7d5; }
+    #message { min-height: 1.5em; margin-bottom: 0; }
+    #contacts { margin: .75rem 0 0; padding: 0; list-style: none; }
+    #contacts li { border-top: 1px solid #303a47; padding: .6rem 0; }
+    #contacts li span { margin-right: auto; overflow-wrap: anywhere; }
+    video { display: block; width: 100%; max-height: 70vh; margin: .75rem 0; background: #0a0d11; border-radius: .4rem; }
+    [hidden] { display: none !important; }
+  </style>
+  <script defer src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"
+    integrity="sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu" crossorigin="anonymous"></script>
+</head>
+<body>
+  <header>
+    <h1>Control</h1>
+    <span id="signal" role="status">Connecting…</span>
+  </header>
+  <p>Exchange codes with someone you know. Keep Control open on both devices to request a screen share.</p>
+  <section aria-label="Your contact code">
+    <label for="my-code">Your code</label>
+    <div class="row">
+      <input id="my-code" readonly>
+      <button id="copy" type="button">Copy code</button>
+    </div>
+  </section>
+  <section aria-labelledby="people-heading">
+    <h2 id="people-heading">People</h2>
+    <form id="add-contact" class="row">
+      <input id="contact-name" aria-label="Name" placeholder="Name" maxlength="48" required>
+      <input id="contact-code" aria-label="Their code" placeholder="Their code" maxlength="160" required>
+      <button type="submit">Add person</button>
+    </form>
+    <ul id="contacts"></ul>
+  </section>
+  <section id="session" aria-labelledby="session-heading" hidden>
+    <h2 id="session-heading">Screen share</h2>
+    <p id="session-message"></p>
+    <video id="screen" autoplay playsinline controls hidden aria-label="Shared screen"></video>
+    <div class="row">
+      <button id="accept" type="button" class="primary" hidden>Share screen</button>
+      <button id="end" type="button">Cancel</button>
+    </div>
+  </section>
+  <p id="message" role="status"></p>
+  <script type="module">
+    const byId = (id) => document.getElementById(id);
+    const signal = byId('signal');
+    const message = byId('message');
+    const list = byId('contacts');
+    const panel = byId('session');
+    const video = byId('screen');
+    const accept = byId('accept');
+    const end = byId('end');
+    const nameInput = byId('contact-name');
+    const codeInput = byId('contact-code');
+    const codeField = byId('my-code');
+    const copy = byId('copy');
+    const storageKey = 'control-v1';
+    const codePattern = /^[A-Za-z0-9_-]{87}$/;
+    const encoder = new TextEncoder();
+    const encode = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)))
+      .replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+    const decode = (value) => Uint8Array.from(atob(value.replaceAll('-', '+').replaceAll('_', '/')),
+      (char) => char.charCodeAt(0));
+    const peerId = (code) => Array.from(decode(code), (byte) => byte.toString(16).padStart(2, '0')).join('');
+    const algorithm = { name: 'ECDSA', namedCurve: 'P-256' };
+    const signatureAlgorithm = { name: 'ECDSA', hash: 'SHA-256' };
+    const keyFromCode = (code) => crypto.subtle.importKey('raw', decode(code), algorithm, false, ['verify']);
+
+    let peer;
+    let ready = false;
+    let identity;
+    let privateKey;
+    let contacts = [];
+    let current;
+    let reconnectTimer;
+
+    function save() {
+      localStorage.setItem(storageKey, JSON.stringify({ identity, contacts }));
+    }
+
+    function updatePeople() {
+      list.replaceChildren();
+      for (const person of contacts) {
+        const item = document.createElement('li');
+        item.className = 'row';
+        const name = document.createElement('span');
+        name.textContent = person.name;
+        const link = document.createElement('button');
+        link.className = 'primary';
+        link.textContent = 'Link';
+        link.setAttribute('aria-label', 'Link with ' + person.name);
+        link.disabled = !ready || Boolean(current);
+        link.addEventListener('click', () => request(person));
+        const remove = document.createElement('button');
+        remove.textContent = 'Remove';
+        remove.setAttribute('aria-label', 'Remove ' + person.name);
+        remove.addEventListener('click', () => {
+          if (current?.person.code === person.code) finish('Contact removed.');
+          contacts = contacts.filter((entry) => entry.code !== person.code);
+          save();
+          updatePeople();
+        });
+        item.append(name, link, remove);
+        list.append(item);
+      }
+    }
+
+    function describe(session, text, button = 'Cancel', canShare = false) {
+      if (current !== session) return;
+      byId('session-message').textContent = text;
+      end.textContent = button;
+      accept.hidden = !canShare;
+    }
+
+    function makeSession(person, wire, role) {
+      const session = {
+        person, wire, role,
+        challenge: crypto.randomUUID(),
+        phase: 'auth',
+        timer: setTimeout(() => {
+          if (current === session) finish('Link timed out. Make sure both people have Control open.');
+        }, 90000),
+      };
+      current = session;
+      message.textContent = '';
+      panel.hidden = false;
+      describe(session, 'Connecting with ' + person.name + '…');
+      updatePeople();
+      wire.on('open', () => send(session, { type: 'hello', challenge: session.challenge }));
+      wire.on('data', (data) => {
+        handleMessage(session, data).catch(() => {
+          if (current === session) finish('Could not verify or connect to ' + person.name + '.');
+        });
+      });
+      wire.on('close', () => {
+        if (current === session) finish('Link closed. Make sure you both have each other added.', false);
+      });
+      wire.on('error', () => {
+        if (current === session) finish('The connection failed.', false);
+      });
+      return session;
+    }
+
+    function send(session, data) {
+      if (current === session && session.wire.open) session.wire.send(data);
+    }
+
+    function proof(challenge, signer, receiver) {
+      return encoder.encode(JSON.stringify(['control-v1', challenge, signer, receiver]));
+    }
+
+    async function handleMessage(session, data) {
+      if (current !== session || !data || typeof data !== 'object') return;
+      if (data.type === 'hello' && typeof data.challenge === 'string' && data.challenge.length === 36 && !session.answered) {
+        session.answered = true;
+        const signed = await crypto.subtle.sign(signatureAlgorithm, privateKey,
+          proof(data.challenge, identity.code, session.person.code));
+        send(session, { type: 'proof', signature: encode(signed) });
+      } else if (data.type === 'proof' && session.phase === 'auth' && !session.verifying &&
+        typeof data.signature === 'string' && /^[A-Za-z0-9_-]{86}$/.test(data.signature)) {
+        session.verifying = true;
+        const key = await keyFromCode(session.person.code);
+        const verified = await crypto.subtle.verify(signatureAlgorithm, key, decode(data.signature),
+          proof(session.challenge, session.person.code, identity.code));
+        if (current !== session) return;
+        if (!verified) return finish('Could not verify ' + session.person.name + '.');
+        session.phase = 'waiting';
+        if (session.role === 'viewer') {
+          describe(session, 'Waiting for ' + session.person.name + ' to share their screen…');
+          maybeRequest(session);
+        } else {
+          send(session, { type: 'ready' });
+        }
+      } else if (data.type === 'ready' && session.role === 'viewer') {
+        session.receiverReady = true;
+        maybeRequest(session);
+      } else if (data.type === 'request' && session.role === 'sharer' && session.phase === 'waiting' &&
+        typeof data.token === 'string' && data.token.length === 36) {
+        session.requestToken = data.token;
+        session.phase = 'approval';
+        describe(session, session.person.name + ' wants to view your screen.', 'Decline', true);
+      } else if (data.type === 'end') {
+        finish(data.declined ? session.person.name + ' declined the request.' : 'Screen share ended.', false);
+      }
+    }
+
+    function maybeRequest(session) {
+      if (session.phase !== 'waiting' || !session.receiverReady) return;
+      session.phase = 'requested';
+      session.token = crypto.randomUUID();
+      send(session, { type: 'request', token: session.token });
+    }
+
+    function finish(text, notify = true) {
+      const session = current;
+      if (!session) return;
+      if (notify) send(session, { type: 'end', declined: session.phase === 'approval' });
+      current = undefined;
+      clearTimeout(session.timer);
+      session.capture?.getTracks().forEach((track) => track.stop());
+      session.media?.close();
+      if (notify && session.wire.open) setTimeout(() => session.wire.close(), 350);
+      else session.wire.close();
+      video.srcObject = null;
+      video.hidden = true;
+      panel.hidden = true;
+      message.textContent = text;
+      updatePeople();
+    }
+
+    function watchMedia(session, media) {
+      session.media = media;
+      media.on('close', () => {
+        if (current === session) finish('Screen share ended.');
+      });
+      media.on('error', () => {
+        if (current === session) finish('The video connection failed.');
+      });
+    }
+
+    function request(person) {
+      if (!ready || current) return;
+      makeSession(person, peer.connect(peerId(person.code), { reliable: true, serialization: 'json' }), 'viewer');
+    }
+
+    accept.addEventListener('click', async () => {
+      const session = current;
+      if (session?.phase !== 'approval') return;
+      if (!navigator.mediaDevices?.getDisplayMedia) {
+        finish('Screen sharing requires a supported browser and an HTTPS page.');
+        return;
+      }
+      session.phase = 'choosing';
+      describe(session, 'Choose a screen, window, or tab to share.');
+      try {
+        const capture = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+        if (current !== session) {
+          capture.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        session.capture = capture;
+        const [track] = capture.getVideoTracks();
+        track.addEventListener('ended', () => {
+          if (current === session) finish('You stopped sharing.');
+        });
+        session.phase = 'sharing';
+        watchMedia(session, peer.call(peerId(session.person.code), capture, { metadata: { token: session.requestToken } }));
+        describe(session, 'Sharing your screen with ' + session.person.name + '.', 'Stop sharing');
+        clearTimeout(session.timer);
+      } catch (error) {
+        if (current === session) finish(error.name === 'NotAllowedError' ?
+          'Screen sharing was canceled or blocked.' : 'Could not start screen sharing.');
+      }
+    });
+    end.addEventListener('click', () => finish(current?.phase === 'approval' ? 'Request declined.' : 'Link ended.'));
+    copy.addEventListener('click', async () => {
+      if (!codeField.value) return;
+      try {
+        await navigator.clipboard.writeText(codeField.value);
+        message.textContent = 'Your code was copied.';
+      } catch {
+        codeField.select();
+        message.textContent = 'Press Ctrl+C to copy your code.';
+      }
+    });
+
+    byId('add-contact').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!identity) return;
+      const name = nameInput.value.trim();
+      const code = codeInput.value.trim();
+      if (!name || !codePattern.test(code) || encode(decode(code)) !== code || code === identity.code) {
+        message.textContent = 'Enter a name and the other person’s code.';
+        return;
+      }
+      try {
+        await keyFromCode(code);
+      } catch {
+        message.textContent = 'That code is invalid. Ask the other person to copy it again.';
+        return;
+      }
+      if (contacts.some((person) => person.code === code)) {
+        message.textContent = 'That person is already added.';
+        return;
+      }
+      contacts.push({ name, code });
+      save();
+      event.target.reset();
+      message.textContent = name + ' was added. Ask them to add your code too.';
+      updatePeople();
+    });
+
+    function setReady(value, text) {
+      ready = value;
+      signal.textContent = text;
+      updatePeople();
+    }
+
+    async function setup() {
+      const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
+      contacts = saved.contacts || [];
+      identity = saved.identity;
+      if (!identity) {
+        const pair = await crypto.subtle.generateKey(algorithm, true, ['sign', 'verify']);
+        identity = {
+          code: encode(await crypto.subtle.exportKey('raw', pair.publicKey)),
+          privateJwk: await crypto.subtle.exportKey('jwk', pair.privateKey),
+        };
+        save();
+      }
+      codeField.value = identity.code;
+      updatePeople();
+      privateKey = await crypto.subtle.importKey('jwk', identity.privateJwk, algorithm, false, ['sign']);
+      if (!window.Peer) throw new Error('Screen-share software did not load. Reload to retry.');
+      peer = new window.Peer(peerId(identity.code), { secure: true });
+      peer.on('open', () => setReady(true, 'Ready'));
+      peer.on('disconnected', () => {
+        setReady(false, 'Reconnecting…');
+        clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(() => {
+          if (peer.disconnected && !peer.destroyed) peer.reconnect();
+        }, 3000);
+      });
+      peer.on('error', (error) => {
+        if (error.type === 'peer-unavailable') {
+          if (current) finish(current.person.name + ' is offline or unreachable.');
+        } else if (error.type === 'unavailable-id') {
+          setReady(false, 'Code already connected');
+          message.textContent = 'Close the other Control tab using this code, then reload.';
+        } else {
+          setReady(false, 'Connection unavailable');
+          message.textContent = 'Could not reach the screen-share service. Reload to retry.';
+        }
+      });
+      peer.on('connection', (wire) => {
+        const person = contacts.find((entry) => peerId(entry.code) === wire.peer);
+        if (!person || current) {
+          wire.on('open', () => {
+            wire.send({ type: 'end' });
+            setTimeout(() => wire.close(), 350);
+          });
+          setTimeout(() => wire.close(), 10000);
+          return;
+        }
+        makeSession(person, wire, 'sharer');
+      });
+      peer.on('call', (media) => {
+        const session = current;
+        if (session?.role !== 'viewer' || session.phase !== 'requested' ||
+          media.peer !== peerId(session.person.code) || media.metadata?.token !== session.token) {
+          media.close();
+          return;
+        }
+        session.phase = 'receiving';
+        watchMedia(session, media);
+        media.on('stream', (stream) => {
+          if (current !== session) return;
+          clearTimeout(session.timer);
+          video.srcObject = stream;
+          video.hidden = false;
+          describe(session, 'Viewing ' + session.person.name + '’s screen.', 'End link');
+        });
+        media.answer();
+      });
+    }
+
+    addEventListener('pagehide', () => {
+      finish('Link ended.', false);
+      clearTimeout(reconnectTimer);
+      peer?.destroy();
+    });
+    addEventListener('pageshow', (event) => {
+      if (event.persisted) location.reload();
+    });
+    setup().catch((error) => {
+      setReady(false, 'Unavailable');
+      message.textContent = window.isSecureContext && crypto.subtle ? error.message : 'Open Control on an HTTPS page.';
+    });
+  </script>
+</body>
+</html>
