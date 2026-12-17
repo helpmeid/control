@@ -58,13 +58,24 @@ class Element{
   select(){}
   focus(){}
 }
+// Minimal IndexedDB transaction mock; production browser storage is not exercised.
+function mockIndexedDB(saved){
+  const db={close(){},createObjectStore(){},transaction(){
+    const tx={objectStore(){return {
+      get(){const request={};later(()=>{request.result=saved.get('__vault');tx.oncomplete?.()});return request;},
+      add(value){later(()=>{if(saved.has('__vault'))return tx.onabort?.();saved.set('__vault',value);tx.oncomplete?.()});}
+    }}};
+    return tx;
+  }};
+  return {open(){const request={result:db};later(()=>{request.onupgradeneeded?.();request.onsuccess?.()});return request;}};
+}
 function device(saved=new Map(),host=false){
   const elements=new Map(),element=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id)};
   const pageEvents={};
   let captureCalls=0,starts=0,stops=0,proofs=0,checked=false;const inputs=[];const verifier=createChallengeVerifier();const controlHost=host?{issueChallenge:async m=>{checked=false;return verifier.issue(m)},verifyProof:async p=>{checked=!!verifier.consume(p);if(checked)proofs++;return checked},prepare:async()=>checked,start:async()=>{if(!checked)return false;starts++;return true},stop:()=>{stops++;checked=false;verifier.clear()},input:d=>inputs.push(d),onStop:()=>{}}:undefined;
   const sandbox={window:{isSecureContext:true,Peer,controlHost},crypto,TextEncoder,TextDecoder,Uint8Array,Uint32Array,btoa,atob,
     document:{getElementById:element,createElement:()=>new Element()},
-    localStorage:{getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v)},
+    indexedDB:mockIndexedDB(saved),localStorage:{getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v),removeItem:k=>saved.delete(k)},
     navigator:{mediaDevices:{getDisplayMedia:async()=>{captureCalls++;const track={stop(){},addEventListener(){}};return {getTracks:()=>[track],getVideoTracks:()=>[track]}}}},
     setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),clearTimeout,
     setInterval:(fn,ms)=>setInterval(fn,ms).unref(),clearInterval,
@@ -79,6 +90,9 @@ const view=d=>d.element('contacts').children[0].children[1].onclick();
   let a=device(),b=device();
   await until(()=>a.element('signal').textContent==='Ready'&&b.element('signal').textContent==='Ready');
   const ac=a.element('my-code').value,bc=b.element('my-code').value;
+  assert.equal(JSON.parse(a.saved.get('control-v2')).identity.privateJwk,undefined);
+  assert.equal(a.saved.get('__vault').privateKey.extractable,false);
+  await assert.rejects(crypto.subtle.exportKey('jwk',a.saved.get('__vault').privateKey));
   assert.match(ac,/^\d{5}$/);assert.match(bc,/^\d{5}$/);assert.notEqual(ac,bc);
   pair(a,'My PC',bc);await until(()=>a.element('session').hidden);assert.equal(b.contacts().length,0);
   click(b,'pair-toggle');pair(a,'My PC',bc);
@@ -134,6 +148,21 @@ const view=d=>d.element('contacts').children[0].children[1].onclick();
   await until(()=>a.element('latency').textContent.includes(' ms'));
   click(b,'end');await until(()=>a.element('session').hidden);assert.ok(b.stops()>0);
   a.close();b.close();
+  const old=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+  const oldRaw=Buffer.from(await crypto.subtle.exportKey('raw',old.publicKey)).toString('base64url');
+  const jwk=await crypto.subtle.exportKey('jwk',old.privateKey);
+  const legacy=new Map([['control-v2',JSON.stringify({identity:{key:oldRaw,locator:'12345',privateJwk:jwk},contacts:[]})],['control-v1',JSON.stringify({identity:{code:oldRaw,privateJwk:jwk}})]]);
+  a=device(legacy);await until(()=>a.element('signal').textContent==='Ready');
+  assert.equal(a.element('my-code').value,'12345');
+  assert.equal(JSON.parse(legacy.get('control-v2')).identity.privateJwk,undefined);
+  assert.equal(legacy.has('control-v1'),false);
+  assert.equal(legacy.get('__vault').key,oldRaw);
+  assert.equal(legacy.get('__vault').privateKey.extractable,false);
+  a.close();
+  a=device(new Map([['__vault',{key:oldRaw,privateKey:old.privateKey}]]));
+  await until(()=>a.element('signal').textContent==='Unavailable');
+  assert.match(a.element('message').textContent,/Invalid secure device identity/);a.close();
+  console.log('PASS: non-extractable stored identity and legacy migration, no private JWK in localStorage (mock storage)');
   console.log('PASS: verified control request, explicit approval, viewer focus and host stop');
   console.log('PASS: five-digit locator, default closed pairing, both fingerprint confirmations, saved identity, explicit capture consent, decline, revocation, pinned-key mismatch.');
 })().catch(e=>{console.error(e);process.exitCode=1});
