@@ -1,423 +1,330 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Control</title>
-  <style>
-    :root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #101419; color: #edf2f7; }
-    * { box-sizing: border-box; }
-    body { max-width: 62rem; margin: auto; padding: 2rem 1rem; }
-    header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
-    h1 { margin: 0; font-size: 2rem; letter-spacing: -.05em; }
-    h2 { margin: 0 0 .75rem; font-size: 1.15rem; }
-    p { line-height: 1.5; }
-    section { background: #171d24; border: 1px solid #303a47; padding: 1rem; margin-top: 1rem; border-radius: .75rem; }
-    label { display: block; margin-bottom: .35rem; }
-    button, input { font: inherit; padding: .55rem .75rem; border: 1px solid #455568; border-radius: .45rem; }
-    input { background: #101419; color: inherit; min-width: 0; }
-    button { cursor: pointer; background: #273441; color: inherit; }
-    button.primary { background: #a8efcd; color: #13281e; border-color: #a8efcd; font-weight: 650; }
-    button:disabled { opacity: .5; cursor: default; }
-    .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-    .row input { flex: 1 1 12rem; }
-    #signal, .muted { color: #bac7d5; }
-    #message { min-height: 1.5em; margin-bottom: 0; }
-    #contacts { margin: .75rem 0 0; padding: 0; list-style: none; }
-    #contacts li { border-top: 1px solid #303a47; padding: .6rem 0; }
-    #contacts li span { margin-right: auto; overflow-wrap: anywhere; }
-    video { display: block; width: 100%; max-height: 70vh; margin: .75rem 0; background: #0a0d11; border-radius: .4rem; }
-    [hidden] { display: none !important; }
-    :root { background: #0c1019; color: #eef2ff; }
-    body { max-width: 58rem; padding: 3rem 1.25rem 5rem; }
-    header { padding-bottom: 1rem; border-bottom: 1px solid #263044; }
-    h1 { font-size: 2.4rem; letter-spacing: -.065em; }
-    header + p { color: #9ba9bf; max-width: 44rem; }
-    section { background: #151c2a; border-color: #293449; border-radius: 16px; padding: 1.4rem; box-shadow: 0 8px 24px #0002; }
-    label { color: #aab8d0; font-size: .85rem; font-weight: 600; }
-    button, input { border-radius: 9px; padding: .75rem 1rem; border-color: #35425a; }
-    input { background: #0e1420; }
-    input:focus-visible, button:focus-visible { outline: 2px solid #91a5ff; outline-offset: 2px; }
-    button { background: #25334d; transition: background .15s; }
-    button:hover:not(:disabled) { background: #34476a; }
-    button.primary, #copy, button[type="submit"] { background: #a7b6ff; color: #111a36; border-color: transparent; font-weight: 700; }
-    button.primary:hover:not(:disabled), #copy:hover, button[type="submit"]:hover { background: #c1ccff; }
-    #signal { border: 1px solid #35425a; border-radius: 999px; padding: .4rem .8rem; font-size: .8rem; }
-    #my-code { font-family: ui-monospace, monospace; font-size: .9rem; }
-    #contacts li { padding: .85rem 0; }
-    #version { position: fixed; bottom: 0; left: 0; padding: .75rem 1rem; color: #8997ae; font: 12px ui-monospace, monospace; background: #0c1019; border-top-right-radius: 10px; }
-    @media (max-width: 520px) { body { padding-top: 1.5rem; } section { padding: 1rem; } .row input { flex-basis: 100%; } }
-  </style>
-  <script defer src="peerjs-1.5.5.min.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Control</title>
+<style>
+:root{color-scheme:dark;font:15px/1.5 system-ui,sans-serif;background:#0d1119;color:#e9eef7;--muted:#a1aec3;--line:#2b374a;--accent:#9aabff}
+*{box-sizing:border-box} [hidden]{display:none!important}
+body{margin:0 auto;max-width:1060px;padding:32px 24px 72px}
+header,.row,.device,.statusbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:24px}
+.brand{display:flex;gap:14px;align-items:center}.mark{width:42px;height:42px;border:2px solid var(--accent);border-radius:12px;position:relative;background:#1d2940}.mark:after{content:"";position:absolute;inset:10px 8px;border:2px solid var(--accent);border-radius:3px}
+h1{font-size:26px;letter-spacing:-.055em;line-height:1.1;margin:0} h2{font-size:19px;margin:0 0 12px;letter-spacing:-.025em} p{margin:8px 0;color:var(--muted)} label{font-size:13px;color:var(--muted);font-weight:600;display:block;margin-bottom:5px}
+#signal{padding:7px 13px;border:1px solid var(--line);border-radius:40px;font-size:13px;color:var(--muted)} #signal.ready{color:#8ce5b5;border-color:#315746}
+main{display:grid;grid-template-columns: minmax(0,1fr) minmax(0,1.2fr);gap:16px}
+section{background:#151d2b;border:1px solid var(--line);border-radius:16px;padding:22px;min-width:0}
+.wide{grid-column:1/-1}.key{font:12px/1.6 ui-monospace,monospace;color:#c2ccdc;overflow-wrap:anywhere;letter-spacing:.02em}
+#my-code{font:650 42px/1.1 ui-monospace,monospace;letter-spacing:.13em;min-width:0;width:100%;padding:14px;border:0;background:#0d1320;color:#c0cdff;text-align:center}
+input,button,a.action{font:inherit;color:inherit;min-width:0;border:1px solid #3c4860;border-radius:9px;padding:10px 13px;outline-offset:3px}
+input{background:#0f1520;width:100%} button,a.action{background:#25334a;cursor:pointer;white-space:normal;text-decoration:none;text-align:center;display:inline-block}
+button:hover:not(:disabled),a.action:hover{background:#354666} button:disabled{opacity:.48;cursor:not-allowed}
+.primary{background:var(--accent)!important;color:#101938!important;border-color:transparent!important;font-weight:700}.primary:hover:not(:disabled){background:#b8c4ff!important}
+.danger{color:#ffb1b8} .full{width:100%} .grow{flex:1;min-width:0}
+.pair-line{justify-content:space-between;margin:14px 0 0}.muted{font-size:13px;color:var(--muted)}
+#contacts{list-style:none;padding:0;margin:14px 0 0}.device{border-top:1px solid var(--line);padding:12px 0}.device strong{display:block;overflow-wrap:anywhere}
+#session{border-color:#53689b} #session-message{color:#eef2ff} #remote-fingerprint{padding:12px;background:#0d1320;border-radius:8px;user-select:all}
+video{width:100%;max-height:70vh;background:#070a10;border-radius:10px;margin:12px 0;display:block}
+#message{min-height:1.5em;grid-column:1/-1;margin:0}
+footer{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space-between;background:#0d1119e8;border-top:1px solid var(--line);padding:9px 24px;font:12px ui-monospace,monospace;color:var(--muted)}
+a{color:#b3c0ff} .remote-actions{margin-top:16px}
+@media(max-width:720px){body{padding:20px 14px 70px}main{grid-template-columns:minmax(0,1fr)}section{padding:16px}footer{padding:9px 14px}}
+</style>
+<script defer src="peerjs-1.5.5.min.js"></script>
 </head>
 <body>
-  <header>
-    <h1>Control</h1>
-    <span id="signal" role="status">Connecting…</span>
-  </header>
-  <p>Exchange codes with someone you know. Keep Control open on both devices to request a screen share.</p>
-  <section aria-label="Your contact code">
-    <label for="my-code">Your code</label>
-    <div class="row">
-      <input id="my-code" readonly>
-      <button id="copy" type="button">Copy code</button>
-    </div>
-  </section>
-  <section aria-labelledby="people-heading">
-    <h2 id="people-heading">People</h2>
-    <form id="add-contact" class="row">
-      <input id="contact-name" aria-label="Name" placeholder="Name" maxlength="48" required>
-      <input id="contact-code" aria-label="Their code" placeholder="Their code" maxlength="160" required>
-      <button type="submit">Add person</button>
-    </form>
-    <ul id="contacts"></ul>
-  </section>
-  <section id="session" aria-labelledby="session-heading" hidden>
-    <h2 id="session-heading">Screen share</h2>
-    <p id="session-message"></p>
-    <video id="screen" autoplay playsinline controls hidden aria-label="Shared screen"></video>
-    <div class="row">
-      <button id="accept" type="button" class="primary" hidden>Share screen</button>
-      <button id="end" type="button">Cancel</button>
-    </div>
-  </section>
-  <p id="message" role="status"></p>
-  <footer id="version" aria-label="Application version">Control · v1.1.0</footer>
-  <script type="module">
-    const byId = (id) => document.getElementById(id);
-    const signal = byId('signal');
-    const message = byId('message');
-    const list = byId('contacts');
-    const panel = byId('session');
-    const video = byId('screen');
-    const accept = byId('accept');
-    const end = byId('end');
-    const nameInput = byId('contact-name');
-    const codeInput = byId('contact-code');
-    const codeField = byId('my-code');
-    const copy = byId('copy');
-    const storageKey = 'control-v1';
-    const codePattern = /^[A-Za-z0-9_-]{87}$/;
-    const encoder = new TextEncoder();
-    const encode = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)))
-      .replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
-    const decode = (value) => Uint8Array.from(atob(value.replaceAll('-', '+').replaceAll('_', '/')),
-      (char) => char.charCodeAt(0));
-    const peerId = (code) => Array.from(decode(code), (byte) => byte.toString(16).padStart(2, '0')).join('');
-    const algorithm = { name: 'ECDSA', namedCurve: 'P-256' };
-    const signatureAlgorithm = { name: 'ECDSA', hash: 'SHA-256' };
-    const keyFromCode = (code) => crypto.subtle.importKey('raw', decode(code), algorithm, false, ['verify']);
-
-    let peer;
-    let ready = false;
-    let identity;
-    let privateKey;
-    let contacts = [];
-    let current;
-    let reconnectTimer;
-
-    function save() {
-      localStorage.setItem(storageKey, JSON.stringify({ identity, contacts }));
+<header><div class="brand"><span class="mark" aria-hidden="true"></span><div><h1>Control</h1><span class="muted">Your devices, connected</span></div></div><span id="signal" role="status">Connecting…</span></header>
+<main>
+<section aria-labelledby="your-heading">
+<h2 id="your-heading">This device</h2>
+<label for="my-code">Your five-digit connection code</label>
+<input id="my-code" readonly aria-label="Your five-digit connection code" value="-----">
+<div class="row pair-line"><button id="copy" disabled type="button">Copy code</button><button id="pair-toggle" disabled type="button">Allow pairing</button></div>
+<p id="pair-status" class="muted" role="status">New pairing is off.</p>
+<label for="my-fingerprint">Device fingerprint</label><div class="key" id="my-fingerprint">Loading…</div>
+<p class="muted">Compare fingerprints on both devices the first time. The five-digit code only locates a device.</p>
+</section>
+<section aria-labelledby="devices-heading">
+<h2 id="devices-heading">Saved devices</h2>
+<form id="add-contact">
+<div class="row"><div class="grow"><label for="contact-name">Device name</label><input id="contact-name" placeholder="My PC" maxlength="48" required></div>
+<div class="grow"><label for="contact-code">Code</label><input id="contact-code" placeholder="12345" inputmode="numeric" pattern="[0-9]{5}" minlength="5" maxlength="5" required autocomplete="off"></div></div>
+<button id="add" class="primary full" type="submit" disabled style="margin-top:12px">Pair device</button>
+</form>
+<p id="empty" class="muted">No paired devices yet.</p><ul id="contacts"></ul>
+</section>
+<section class="wide" id="session" aria-labelledby="session-heading" hidden>
+<h2 id="session-heading">Connection</h2><p id="session-message" aria-live="polite"></p>
+<div id="verification" hidden><label for="remote-fingerprint">Other device fingerprint</label><div class="key" id="remote-fingerprint"></div><p>Check that this fingerprint exactly matches the one displayed on the other device. Both devices must confirm.</p></div>
+<video id="screen" autoplay playsinline controls hidden aria-label="Shared screen"></video>
+<div class="row"><button id="accept" class="primary" type="button" hidden>Confirm fingerprint</button><button id="end" type="button">Cancel</button></div>
+</section>
+<section class="wide" aria-labelledby="remote-heading">
+<h2 id="remote-heading">Windows remote control</h2>
+<p>For keyboard and mouse access to your own Windows PC, set up Chrome Remote Desktop on that PC once. It handles the remote input permissions, account security and PIN. Control's five-digit pairing is for browser screen sharing, not remote input.</p>
+<div class="row remote-actions"><a class="action primary" href="https://remotedesktop.google.com/access" target="_blank" rel="noopener noreferrer">Connect to my PC</a><a class="action" href="https://github.com/helpmeid/control/blob/main/README.md#windows-remote-control" target="_blank" rel="noopener noreferrer">Set up Windows host</a></div>
+</section>
+<p id="message" role="status"></p>
+</main>
+<footer><span id="version">Control · v2.0.0</span><span>Peer-to-peer screen sharing</span></footer>
+<script type="module">
+const $=id=>document.getElementById(id);
+const keyName='control-v2', oldKey='control-v1';
+const codePattern=/^[0-9]{5}$/, keyPattern=/^[A-Za-z0-9_-]{87}$/, sigPattern=/^[A-Za-z0-9_-]{86}$/;
+const noncePattern=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+const alg={name:'ECDSA',namedCurve:'P-256'}, sigAlg={name:'ECDSA',hash:'SHA-256'};
+const enc=new TextEncoder();
+const encode=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+const decode=text=>Uint8Array.from(atob(text.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
+const importPub=key=>crypto.subtle.importKey('raw',decode(key),alg,false,['verify']);
+const peerId=code=>'control-v2-'+code;
+const fromPeer=id=>id.startsWith('control-v2-')&&codePattern.test(id.slice(11))?id.slice(11):null;
+const read=key=>{try{return JSON.parse(localStorage.getItem(key)||'null')}catch{return null}};
+const report=text=>{$('message').textContent=text};
+let identity,privateKey,contacts=[],peer,ready=false,current,pairUntil=0,reconnectTimer,pairTimer,collisions=0,storageWarning=false;
+function randomCode(){
+  const values=new Uint32Array(1),max=Math.floor(2**32/100000)*100000;
+  do{crypto.getRandomValues(values)}while(values[0]>=max);
+  return String(values[0]%100000).padStart(5,'0');
+}
+async function fingerprint(key){
+  const hash=await crypto.subtle.digest('SHA-256',decode(key));
+  return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('').toUpperCase().match(/.{4}/g).join(' ');
+}
+function save(){
+  try{localStorage.setItem(keyName,JSON.stringify({identity,contacts}));return true}
+  catch{storageWarning=true;return false}
+}
+function update(){
+  $('my-code').value=identity?.locator||'-----';
+  $('copy').disabled=!ready;
+  $('add').disabled=!ready||!!current;
+  $('pair-toggle').disabled=!ready||!!current;
+  $('pair-toggle').textContent=Date.now()<pairUntil?'Close pairing':'Allow pairing';
+  $('pair-status').textContent=Date.now()<pairUntil?'Pairing open for '+Math.ceil((pairUntil-Date.now())/1000)+'s. Only confirm devices you recognize.':'New pairing is off.';
+  $('empty').hidden=!!contacts.length;
+  const list=$('contacts');list.replaceChildren();
+  for(const person of contacts){
+    const row=document.createElement('li');row.className='device';
+    const details=document.createElement('div');details.className='grow';
+    const name=document.createElement('strong');name.textContent=person.name;
+    const label=document.createElement('span');label.className='muted';label.textContent=person.locator+' · Verified';
+    details.append(name,label);
+    const connect=document.createElement('button');connect.textContent='View screen';connect.className='primary';
+    connect.disabled=!ready||!!current;
+    connect.onclick=()=>connectTo(person,true);
+    const remove=document.createElement('button');remove.textContent='Remove';remove.className='danger';remove.disabled=!!current;
+    remove.onclick=()=>{contacts=contacts.filter(p=>p.key!==person.key);const saved=save();update();report(saved?'Device removed.':'Removed in this tab only. Clear Control’s site data before reconnecting to revoke the saved device.')};
+    row.append(details,connect,remove);list.append(row);
+  }
+}
+function setReady(value,label){
+  ready=value;$('signal').textContent=label;$('signal').classList.toggle('ready',value);update();
+}
+function closePairWindow(){pairUntil=0;clearInterval(pairTimer);update()}
+$('pair-toggle').onclick=()=>{
+  if(pairUntil>Date.now())return closePairWindow();
+  pairUntil=Date.now()+120000;clearInterval(pairTimer);
+  pairTimer=setInterval(()=>{if(Date.now()>=pairUntil)closePairWindow();else updatePairStatus()},1000);update();
+};
+function updatePairStatus(){$('pair-status').textContent='Pairing open for '+Math.max(0,Math.ceil((pairUntil-Date.now())/1000))+'s. Only confirm devices you recognize.'}
+function describe(s,text,action='',end='Cancel',verification=false){
+  if(current!==s)return;
+  $('session-message').textContent=text;$('accept').hidden=!action;$('accept').textContent=action;
+  $('end').textContent=end;$('verification').hidden=!verification;
+}
+function send(s,data){if(current===s&&s.wire.open)s.wire.send(data)}
+function finish(text,notify=true){
+  const s=current;if(!s)return;
+  if(notify)send(s,{type:'end'});
+  current=null;clearTimeout(s.timer);
+  s.capture?.getTracks().forEach(t=>t.stop());
+  s.media?.close();
+  if(notify&&s.wire.open)setTimeout(()=>s.wire.close(),250);else s.wire.close();
+  $('screen').srcObject=null;$('screen').hidden=true;$('session').hidden=true;
+  report(text);update();
+}
+function transcript(s,local){
+  const own=[identity.locator,identity.key,s.challenge];
+  const other=[s.person.locator,s.remoteKey,s.remoteChallenge];
+  return enc.encode(JSON.stringify(['control-v2',s.purpose,local?own:other,local?other:own]));
+}
+function makeSession(person,wire,role,purpose){
+  const s={person,wire,role,purpose,challenge:crypto.randomUUID(),phase:'auth',queue:Promise.resolve()};
+  current=s;closePairWindow();
+  $('session').hidden=false;report('');
+  describe(s,'Verifying '+person.name+'…');s.timer=setTimeout(()=>{if(current===s)finish('Connection timed out. Make sure both devices are online.')},90000);
+  const hello=()=>{
+    if(s.sentHello||current!==s)return;s.sentHello=true;
+    send(s,{type:'hello',key:identity.key,challenge:s.challenge,purpose:s.purpose});
+  };
+  wire.on('open',hello);if(wire.open)hello();
+  wire.on('data',data=>{
+    s.queue=s.queue.then(()=>handle(s,data)).catch(()=>{if(current===s)finish('Could not verify the other device.')});
+  });
+  wire.on('close',()=>{if(current===s)finish('Connection closed.',false)});
+  wire.on('error',()=>{if(current===s)finish('Connection failed.',false)});
+  update();return s;
+}
+async function handle(s,d){
+  if(current!==s||!d||typeof d!=='object')return;
+  if(d.type==='end')return finish('The other device ended the connection.',false);
+  if(d.type==='hello'&&s.phase==='auth'&&!s.remoteKey){
+    if(d.purpose!==s.purpose||!keyPattern.test(d.key)||!noncePattern.test(d.challenge)||d.key===identity.key||encode(decode(d.key))!==d.key)throw Error('Bad hello');
+    if(s.person.key&&s.person.key!==d.key)throw Error('Fingerprint changed');
+    const pub=await importPub(d.key);
+    if(current!==s)return;
+    s.remoteKey=d.key;s.remoteChallenge=d.challenge;s.remotePub=pub;
+    const signature=await crypto.subtle.sign(sigAlg,privateKey,transcript(s,true));
+    send(s,{type:'proof',signature:encode(signature)});return;
+  }
+  if(d.type==='proof'&&s.phase==='auth'&&s.remotePub){
+    if(!sigPattern.test(d.signature)||!await crypto.subtle.verify(sigAlg,s.remotePub,decode(d.signature),transcript(s,false)))throw Error('Invalid proof');
+    if(current!==s)return;
+    if(s.purpose==='pair'){
+      s.phase='pairing';
+      $('remote-fingerprint').textContent=await fingerprint(s.remoteKey);
+      if(current!==s)return;
+      describe(s,'Compare the fingerprints, then confirm on both devices.','Fingerprint matches','Decline',true);
+    }else{
+      if(!s.person.key)throw Error('Unpaired');
+      s.phase='verified';
+      if(s.role==='sharer')send(s,{type:'ready'});else{describe(s,'Waiting for '+s.person.name+' to share their screen…');requestScreen(s)}
     }
-
-    function updatePeople() {
-      list.replaceChildren();
-      for (const person of contacts) {
-        const item = document.createElement('li');
-        item.className = 'row';
-        const name = document.createElement('span');
-        name.textContent = person.name;
-        const link = document.createElement('button');
-        link.className = 'primary';
-        link.textContent = 'Link';
-        link.setAttribute('aria-label', 'Link with ' + person.name);
-        link.disabled = !ready || Boolean(current);
-        link.addEventListener('click', () => request(person));
-        const remove = document.createElement('button');
-        remove.textContent = 'Remove';
-        remove.setAttribute('aria-label', 'Remove ' + person.name);
-        remove.addEventListener('click', () => {
-          if (current?.person.code === person.code) finish('Contact removed.');
-          contacts = contacts.filter((entry) => entry.code !== person.code);
-          save();
-          updatePeople();
-        });
-        item.append(name, link, remove);
-        list.append(item);
-      }
+    return;
+  }
+  if(d.type==='paired'&&s.purpose==='pair'&&s.phase==='pairing'){
+    s.remoteApproved=true;completePair(s);return;
+  }
+  if(s.purpose!=='view')return;
+  if(d.type==='ready'&&s.role==='viewer'){
+    s.remoteReady=true;requestScreen(s);return;
+  }
+  if(d.type==='request'&&s.role==='sharer'&&s.phase==='verified'&&noncePattern.test(d.token)){
+    s.token=d.token;s.phase='approval';
+    describe(s,s.person.name+' wants to view your screen.','Share screen','Decline');return;
+  }
+}
+function requestScreen(s){
+  if(s.phase!=='verified'||s.role!=='viewer'||!s.remoteReady)return;
+  s.phase='requested';s.token=crypto.randomUUID();
+  send(s,{type:'request',token:s.token});
+}
+function completePair(s){
+  if(current!==s||!s.localApproved||!s.remoteApproved)return;
+  const existing=contacts.find(p=>p.key===s.remoteKey);
+  contacts=contacts.filter(p=>p.key!==s.remoteKey&&p.locator!==s.person.locator);
+  contacts.push({name:existing?.name||s.person.name,locator:s.person.locator,key:s.remoteKey});
+  const persisted=save();
+  if(s.role==='viewer'){$('contact-name').value='';$('contact-code').value=''}
+  s.phase='complete';
+  describe(s,persisted?'Device verified and saved.':'Device verified until this tab is closed; storage is unavailable.','','Done');
+  clearTimeout(s.timer);s.timer=setTimeout(()=>{if(current===s)finish('Pairing finished.',false)},30000);
+}
+$('accept').onclick=async()=>{
+  const s=current;if(!s)return;
+  if(s.phase==='pairing'&&!s.localApproved){
+    s.localApproved=true;send(s,{type:'paired'});
+    describe(s,'Waiting for confirmation on the other device…','','Cancel');completePair(s);return;
+  }
+  if(s.phase!=='approval')return;
+  if(!navigator.mediaDevices?.getDisplayMedia)return finish('This browser does not support screen sharing here.');
+  s.phase='choosing';describe(s,'Choose a screen, window or tab to share.','','Cancel');
+  try{
+    const stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
+    if(current!==s){stream.getTracks().forEach(t=>t.stop());return}
+    s.capture=stream;
+    stream.getVideoTracks()[0].addEventListener('ended',()=>{if(current===s)finish('You stopped sharing.')});
+    s.phase='sharing';
+    watchMedia(s,peer.call(peerId(s.person.locator),stream,{metadata:{token:s.token}}));
+    clearTimeout(s.timer);describe(s,'Sharing your screen with '+s.person.name+'.','','Stop sharing');
+  }catch{if(current===s)finish('Screen sharing canceled or unavailable.')}
+};
+$('end').onclick=()=>finish(current?.phase==='complete'?'Device paired.':'Connection ended.');
+function watchMedia(s,media){
+  s.media=media;
+  media.on('close',()=>{if(current===s)finish('Screen sharing ended.')});
+  media.on('error',()=>{if(current===s)finish('Video connection failed.')});
+}
+function connectTo(person,view){
+  if(!ready||current)return;
+  const purpose=view?'view':'pair';
+  try{makeSession(person,peer.connect(peerId(person.locator),{reliable:true,serialization:'json',metadata:{purpose}}),'viewer',purpose)}
+  catch{report('Could not start connection.')}
+}
+$('add-contact').onsubmit=e=>{
+  e.preventDefault();
+  const name=$('contact-name').value.trim(),locator=$('contact-code').value.trim();
+  if(!name||!codePattern.test(locator)||locator===identity.locator)return report('Enter a name and another device’s five-digit code.');
+  if(contacts.some(p=>p.locator===locator))return report('This code is already saved. Remove the old device first if its identity changed.');
+  connectTo({name,locator},false);
+};
+$('copy').onclick=async()=>{
+  try{await navigator.clipboard.writeText(identity.locator);report('Connection code copied.')}
+  catch{$('my-code').select();report('Press Ctrl+C to copy.')}
+};
+function startPeer(){
+  const p=new window.Peer(peerId(identity.locator),{secure:true});peer=p;
+  p.on('open',()=>{if(peer===p){collisions=0;setReady(true,'Ready')}});
+  p.on('disconnected',()=>{
+    if(peer!==p)return;setReady(false,'Reconnecting…');
+    clearTimeout(reconnectTimer);reconnectTimer=setTimeout(()=>{if(peer===p&&p.disconnected&&!p.destroyed)p.reconnect()},3000);
+  });
+  p.on('error',error=>{
+    if(peer!==p)return;
+    if(error.type==='peer-unavailable'){if(current)finish('The other device is offline or unreachable.');return}
+    if(error.type==='unavailable-id'&&!current&&collisions++<5){
+      p.destroy();identity.locator=randomCode();save();setReady(false,'Getting new code…');startPeer();return;
     }
-
-    function describe(session, text, button = 'Cancel', canShare = false) {
-      if (current !== session) return;
-      byId('session-message').textContent = text;
-      end.textContent = button;
-      accept.hidden = !canShare;
+    setReady(false,'Disconnected');report('Could not connect to the signaling service. Reopen Control to retry.');
+  });
+  p.on('connection',wire=>{
+    const locator=fromPeer(wire.peer),purpose=wire.metadata?.purpose;
+    const known=contacts.find(person=>person.locator===locator);
+    const allowed=ready&&!current&&locator&&locator!==identity.locator&&((purpose==='view'&&known)||(purpose==='pair'&&!known&&Date.now()<pairUntil));
+    if(!allowed){
+      const reject=()=>{wire.send({type:'end'});setTimeout(()=>wire.close(),250)};
+      if(wire.open)reject();else wire.on('open',reject);
+      setTimeout(()=>wire.close(),5000);return;
     }
-
-    function makeSession(person, wire, role) {
-      const session = {
-        person, wire, role,
-        challenge: crypto.randomUUID(),
-        phase: 'auth',
-        timer: setTimeout(() => {
-          if (current === session) finish('Link timed out. Make sure both people have Control open.');
-        }, 90000),
-      };
-      current = session;
-      message.textContent = '';
-      panel.hidden = false;
-      describe(session, 'Connecting with ' + person.name + '…');
-      updatePeople();
-      wire.on('open', () => send(session, { type: 'hello', challenge: session.challenge }));
-      wire.on('data', (data) => {
-        handleMessage(session, data).catch(() => {
-          if (current === session) finish('Could not verify or connect to ' + person.name + '.');
-        });
-      });
-      wire.on('close', () => {
-        if (current === session) finish('Link closed. Make sure you both have each other added.', false);
-      });
-      wire.on('error', () => {
-        if (current === session) finish('The connection failed.', false);
-      });
-      return session;
-    }
-
-    function send(session, data) {
-      if (current === session && session.wire.open) session.wire.send(data);
-    }
-
-    function proof(challenge, signer, receiver) {
-      return encoder.encode(JSON.stringify(['control-v1', challenge, signer, receiver]));
-    }
-
-    async function handleMessage(session, data) {
-      if (current !== session || !data || typeof data !== 'object') return;
-      if (data.type === 'hello' && typeof data.challenge === 'string' && data.challenge.length === 36 && !session.answered) {
-        session.answered = true;
-        const signed = await crypto.subtle.sign(signatureAlgorithm, privateKey,
-          proof(data.challenge, identity.code, session.person.code));
-        send(session, { type: 'proof', signature: encode(signed) });
-      } else if (data.type === 'proof' && session.phase === 'auth' && !session.verifying &&
-        typeof data.signature === 'string' && /^[A-Za-z0-9_-]{86}$/.test(data.signature)) {
-        session.verifying = true;
-        const key = await keyFromCode(session.person.code);
-        const verified = await crypto.subtle.verify(signatureAlgorithm, key, decode(data.signature),
-          proof(session.challenge, session.person.code, identity.code));
-        if (current !== session) return;
-        if (!verified) return finish('Could not verify ' + session.person.name + '.');
-        session.phase = 'waiting';
-        if (session.role === 'viewer') {
-          describe(session, 'Waiting for ' + session.person.name + ' to share their screen…');
-          maybeRequest(session);
-        } else {
-          send(session, { type: 'ready' });
-        }
-      } else if (data.type === 'ready' && session.role === 'viewer') {
-        session.receiverReady = true;
-        maybeRequest(session);
-      } else if (data.type === 'request' && session.role === 'sharer' && session.phase === 'waiting' &&
-        typeof data.token === 'string' && data.token.length === 36) {
-        session.requestToken = data.token;
-        session.phase = 'approval';
-        describe(session, session.person.name + ' wants to view your screen.', 'Decline', true);
-      } else if (data.type === 'end') {
-        finish(data.declined ? session.person.name + ' declined the request.' : 'Screen share ended.', false);
-      }
-    }
-
-    function maybeRequest(session) {
-      if (session.phase !== 'waiting' || !session.receiverReady) return;
-      session.phase = 'requested';
-      session.token = crypto.randomUUID();
-      send(session, { type: 'request', token: session.token });
-    }
-
-    function finish(text, notify = true) {
-      const session = current;
-      if (!session) return;
-      if (notify) send(session, { type: 'end', declined: session.phase === 'approval' });
-      current = undefined;
-      clearTimeout(session.timer);
-      session.capture?.getTracks().forEach((track) => track.stop());
-      session.media?.close();
-      if (notify && session.wire.open) setTimeout(() => session.wire.close(), 350);
-      else session.wire.close();
-      video.srcObject = null;
-      video.hidden = true;
-      panel.hidden = true;
-      message.textContent = text;
-      updatePeople();
-    }
-
-    function watchMedia(session, media) {
-      session.media = media;
-      media.on('close', () => {
-        if (current === session) finish('Screen share ended.');
-      });
-      media.on('error', () => {
-        if (current === session) finish('The video connection failed.');
-      });
-    }
-
-    function request(person) {
-      if (!ready || current) return;
-      makeSession(person, peer.connect(peerId(person.code), { reliable: true, serialization: 'json' }), 'viewer');
-    }
-
-    accept.addEventListener('click', async () => {
-      const session = current;
-      if (session?.phase !== 'approval') return;
-      if (!navigator.mediaDevices?.getDisplayMedia) {
-        finish('Screen sharing requires a supported browser and an HTTPS page.');
-        return;
-      }
-      session.phase = 'choosing';
-      describe(session, 'Choose a screen, window, or tab to share.');
-      try {
-        const capture = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
-        if (current !== session) {
-          capture.getTracks().forEach((track) => track.stop());
-          return;
-        }
-        session.capture = capture;
-        const [track] = capture.getVideoTracks();
-        track.addEventListener('ended', () => {
-          if (current === session) finish('You stopped sharing.');
-        });
-        session.phase = 'sharing';
-        watchMedia(session, peer.call(peerId(session.person.code), capture, { metadata: { token: session.requestToken } }));
-        describe(session, 'Sharing your screen with ' + session.person.name + '.', 'Stop sharing');
-        clearTimeout(session.timer);
-      } catch (error) {
-        if (current === session) finish(error.name === 'NotAllowedError' ?
-          'Screen sharing was canceled or blocked.' : 'Could not start screen sharing.');
-      }
+    makeSession(known||{name:'Device '+locator,locator},wire,'sharer',purpose);
+  });
+  p.on('call',media=>{
+    const s=current;
+    if(s?.role!=='viewer'||s.purpose!=='view'||s.phase!=='requested'||media.peer!==peerId(s.person.locator)||media.metadata?.token!==s.token){media.close();return}
+    s.phase='receiving';watchMedia(s,media);
+    media.on('stream',stream=>{
+      if(current!==s)return;
+      clearTimeout(s.timer);$('screen').srcObject=stream;$('screen').hidden=false;describe(s,'Viewing '+s.person.name+'’s screen.','','End session');
     });
-    end.addEventListener('click', () => finish(current?.phase === 'approval' ? 'Request declined.' : 'Link ended.'));
-    copy.addEventListener('click', async () => {
-      if (!codeField.value) return;
-      try {
-        await navigator.clipboard.writeText(codeField.value);
-        message.textContent = 'Your code was copied.';
-      } catch {
-        codeField.select();
-        message.textContent = 'Press Ctrl+C to copy your code.';
-      }
-    });
-
-    byId('add-contact').addEventListener('submit', async (event) => {
-      event.preventDefault();
-      if (!identity) return;
-      const name = nameInput.value.trim();
-      const code = codeInput.value.trim();
-      if (!name || !codePattern.test(code) || encode(decode(code)) !== code || code === identity.code) {
-        message.textContent = 'Enter a name and the other person’s code.';
-        return;
-      }
-      try {
-        await keyFromCode(code);
-      } catch {
-        message.textContent = 'That code is invalid. Ask the other person to copy it again.';
-        return;
-      }
-      if (contacts.some((person) => person.code === code)) {
-        message.textContent = 'That person is already added.';
-        return;
-      }
-      contacts.push({ name, code });
-      save();
-      event.target.reset();
-      message.textContent = name + ' was added. Ask them to add your code too.';
-      updatePeople();
-    });
-
-    function setReady(value, text) {
-      ready = value;
-      signal.textContent = text;
-      updatePeople();
+    media.answer();
+  });
+}
+async function setup(){
+  if(!window.isSecureContext||!crypto.subtle)throw Error('Open Control over HTTPS or in a supported local browser.');
+  const stored=read(keyName);
+  identity=stored?.identity;
+  contacts=Array.isArray(stored?.contacts)?stored.contacts.filter(p=>p&&typeof p.name==='string'&&codePattern.test(p.locator)&&keyPattern.test(p.key)):[];
+  if(!identity||!codePattern.test(identity.locator)||!keyPattern.test(identity.key)||!identity.privateJwk){
+    const legacy=read(oldKey)?.identity;
+    if(legacy&&keyPattern.test(legacy.code)&&legacy.privateJwk)identity={key:legacy.code,privateJwk:legacy.privateJwk,locator:randomCode()};
+    else{
+      const pair=await crypto.subtle.generateKey(alg,true,['sign','verify']);
+      identity={key:encode(await crypto.subtle.exportKey('raw',pair.publicKey)),privateJwk:await crypto.subtle.exportKey('jwk',pair.privateKey),locator:randomCode()};
     }
-
-    async function setup() {
-      const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
-      contacts = saved.contacts || [];
-      identity = saved.identity;
-      if (!identity) {
-        const pair = await crypto.subtle.generateKey(algorithm, true, ['sign', 'verify']);
-        identity = {
-          code: encode(await crypto.subtle.exportKey('raw', pair.publicKey)),
-          privateJwk: await crypto.subtle.exportKey('jwk', pair.privateKey),
-        };
-        save();
-      }
-      codeField.value = identity.code;
-      updatePeople();
-      privateKey = await crypto.subtle.importKey('jwk', identity.privateJwk, algorithm, false, ['sign']);
-      if (!window.Peer) throw new Error('Screen-share software did not load. Reload to retry.');
-      peer = new window.Peer(peerId(identity.code), { secure: true });
-      peer.on('open', () => setReady(true, 'Ready'));
-      peer.on('disconnected', () => {
-        setReady(false, 'Reconnecting…');
-        clearTimeout(reconnectTimer);
-        reconnectTimer = setTimeout(() => {
-          if (peer.disconnected && !peer.destroyed) peer.reconnect();
-        }, 3000);
-      });
-      peer.on('error', (error) => {
-        if (error.type === 'peer-unavailable') {
-          if (current) finish(current.person.name + ' is offline or unreachable.');
-        } else if (error.type === 'unavailable-id') {
-          setReady(false, 'Code already connected');
-          message.textContent = 'Close the other Control tab using this code, then reload.';
-        } else {
-          setReady(false, 'Connection unavailable');
-          message.textContent = 'Could not reach the screen-share service. Reload to retry.';
-        }
-      });
-      peer.on('connection', (wire) => {
-        const person = contacts.find((entry) => peerId(entry.code) === wire.peer);
-        if (!person || current) {
-          wire.on('open', () => {
-            wire.send({ type: 'end' });
-            setTimeout(() => wire.close(), 350);
-          });
-          setTimeout(() => wire.close(), 10000);
-          return;
-        }
-        makeSession(person, wire, 'sharer');
-      });
-      peer.on('call', (media) => {
-        const session = current;
-        if (session?.role !== 'viewer' || session.phase !== 'requested' ||
-          media.peer !== peerId(session.person.code) || media.metadata?.token !== session.token) {
-          media.close();
-          return;
-        }
-        session.phase = 'receiving';
-        watchMedia(session, media);
-        media.on('stream', (stream) => {
-          if (current !== session) return;
-          clearTimeout(session.timer);
-          video.srcObject = stream;
-          video.hidden = false;
-          describe(session, 'Viewing ' + session.person.name + '’s screen.', 'End link');
-        });
-        media.answer();
-      });
-    }
-
-    addEventListener('pagehide', () => {
-      finish('Link ended.', false);
-      clearTimeout(reconnectTimer);
-      peer?.destroy();
-    });
-    addEventListener('pageshow', (event) => {
-      if (event.persisted) location.reload();
-    });
-    setup().catch((error) => {
-      setReady(false, 'Unavailable');
-      message.textContent = window.isSecureContext && crypto.subtle ? error.message : 'Open Control on an HTTPS page.';
-    });
-  </script>
+    save();
+    if(legacy)report('Updated to five-digit codes. Pair your previous contacts again.');
+  }
+  privateKey=await crypto.subtle.importKey('jwk',identity.privateJwk,alg,false,['sign']);
+  $('my-fingerprint').textContent=await fingerprint(identity.key);
+  if(storageWarning)report('Browser storage is unavailable. Device identity will not persist after closing.');
+  if(!window.Peer)throw Error('Could not load the screen-share library.');
+  update();startPeer();
+}
+addEventListener('pagehide',()=>{finish('Connection ended.',false);clearTimeout(reconnectTimer);clearInterval(pairTimer);peer?.destroy()});
+addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+setup().catch(e=>{setReady(false,'Unavailable');report(e.message)});
+</script>
 </body>
 </html>

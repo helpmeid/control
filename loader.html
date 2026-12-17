@@ -21,7 +21,7 @@
   <script>
     (() => {
       const root = 'https://raw.githubusercontent.com/helpmeid/control/';
-      const cacheKey = 'control-loader-cache-v2';
+      const cacheKey = 'control-loader-cache-v3';
       const status = document.getElementById('status');
       const retry = document.getElementById('retry');
       const inline = code => code.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');
@@ -43,7 +43,7 @@
       async function build() {
         const bust = '?update=' + Date.now();
         const html = await read(root + 'main/index.html' + bust);
-        if (!/^<!doctype html>/i.test(html.trimStart()) || !html.includes('id="my-code"')) {
+        if (!/^<!doctype html>/i.test(html.trimStart()) || !html.includes('id="my-code"') || !html.includes('control-v2')) {
           throw new Error('The Control app file could not be downloaded');
         }
         const page = new DOMParser().parseFromString(html, 'text/html');
@@ -53,6 +53,11 @@
           if (path !== 'peerjs-1.5.5.min.js') throw new Error('Unknown app dependency');
           const source = await read(root + 'main/' + path + bust);
           if (!source.includes('window.Peer=')) throw new Error('The screen-share library could not be downloaded');
+          const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source));
+          const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+          if (hash !== '14f57832275a292918cf8f86faec286a67561e154a01438b05de6f3c5acf7742') {
+            throw new Error('The screen-share library did not pass its integrity check');
+          }
           return source;
         }));
         scripts.forEach((script, index) => {
@@ -75,7 +80,7 @@
           try { localStorage.setItem(cacheKey, html); } catch {}
         } catch (error) {
           try { html = localStorage.getItem(cacheKey); } catch {}
-          if (!html) {
+          if (!html || !html.includes('control-v2')) {
             status.textContent = 'Could not load Control (' + error.message + '). Check your approved network connection and try again.';
             retry.hidden = false;
             return;
@@ -89,7 +94,7 @@
           const warning = document.createElement('p');
           warning.setAttribute('role', 'status');
           warning.textContent = 'Using your saved copy. The latest update could not be downloaded. Reopen this file when your connection is available.';
-          warning.style.cssText = 'position:fixed;bottom:12px;left:12px;right:12px;z-index:10;padding:12px;background:#563c1b;color:white;border-radius:8px;font:14px system-ui';
+          warning.style.cssText = 'position:fixed;top:12px;left:12px;right:12px;z-index:10;padding:12px;background:#563c1b;color:white;border-radius:8px;font:14px system-ui';
           document.body.appendChild(warning);
         }
       }
@@ -99,3 +104,4 @@
   </script>
 </body>
 </html>
+
