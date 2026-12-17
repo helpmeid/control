@@ -35,6 +35,10 @@ Browsers can still pair and use **View screen**. Both devices check fingerprints
 
 Five-digit codes locate peers and are not passwords. Saved device keys are pinned; remote control additionally signs both data-channel DTLS fingerprints in the fresh challenge transcript. Browser/local app data retains device identities. Remove saved devices to revoke them locally. The default PeerJS service provides signaling and does not provide a guaranteed TURN relay. The separate media connection still relies on the signaling service; this project has not had a security audit and must not be used for sensitive systems. Pair only devices you recognize, and do not leave an approved session unattended.
 
+## Device identity storage
+
+New device signing keys are non-extractable WebCrypto keys stored in IndexedDB, rather than private JWKs in localStorage. Existing identities are migrated and verified before the legacy key fields are removed; localStorage retains only public identity metadata and contacts. If secure storage cannot be opened or the stored key does not match, Control refuses connections. Older cached versions are not compatible with this storage format; review the browser loader and upgrade behavior before releasing. These changes reduce accidental key export, but do not protect against malicious same-origin code or erase historical backups. All local session approval requirements remain in force.
+
 ## Development
 
 Node 22+, Windows x64 and .NET 8 SDK:

@@ -344,27 +344,70 @@ function startPeer(){
     media.answer();
   });
 }
+function openIdentityVault(){
+  return new Promise((resolve,reject)=>{
+    if(!globalThis.indexedDB)return reject(Error('Secure device storage is unavailable. Open Control in a supported browser.'));
+    const request=indexedDB.open('control-device-identity-v1',1);
+    request.onupgradeneeded=()=>request.result.createObjectStore('identity');
+    request.onsuccess=()=>{const db=request.result;db.onversionchange=()=>db.close();resolve(db)};
+    request.onerror=()=>reject(Error('Secure device storage could not be opened.'));
+    request.onblocked=()=>reject(Error('Close other Control tabs and reopen to access secure device storage.'));
+  });
+}
+function vaultRead(db){
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction('identity','readonly'),request=tx.objectStore('identity').get('device');
+    tx.oncomplete=()=>resolve(request.result||null);
+    tx.onabort=tx.onerror=()=>reject(Error('Secure device identity could not be read.'));
+  });
+}
+function vaultCreate(db,record){
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction('identity','readwrite');
+    tx.objectStore('identity').add(record,'device');
+    tx.oncomplete=()=>resolve();
+    tx.onabort=tx.onerror=()=>reject(Error('Secure device identity could not be saved. Close other Control tabs and try again.'));
+  });
+}
+async function verifyIdentity(record){
+  if(!record||!keyPattern.test(record.key)||record.privateKey?.type!=='private'||record.privateKey.extractable!==false)throw Error('Invalid secure device identity.');
+  const challenge=crypto.getRandomValues(new Uint8Array(32));
+  const signature=await crypto.subtle.sign(sigAlg,record.privateKey,challenge);
+  if(!await crypto.subtle.verify(sigAlg,await importPub(record.key),signature,challenge))throw Error('Stored device identity does not match its public key.');
+}
 async function setup(){
   if(!window.isSecureContext||!crypto.subtle)throw Error('Open Control over HTTPS or in a supported local browser.');
-  const stored=read(keyName);
-  identity=stored?.identity;
+  const stored=read(keyName),legacy=read(oldKey)?.identity;
   contacts=Array.isArray(stored?.contacts)?stored.contacts.filter(p=>p&&typeof p.name==='string'&&codePattern.test(p.locator)&&keyPattern.test(p.key)):[];
-  if(!identity||!codePattern.test(identity.locator)||!keyPattern.test(identity.key)||!identity.privateJwk){
-    const legacy=read(oldKey)?.identity;
-    if(legacy&&keyPattern.test(legacy.code)&&legacy.privateJwk)identity={key:legacy.code,privateJwk:legacy.privateJwk,locator:randomCode()};
-    else{
-      const pair=await crypto.subtle.generateKey(alg,true,['sign','verify']);
-      identity={key:encode(await crypto.subtle.exportKey('raw',pair.publicKey)),privateJwk:await crypto.subtle.exportKey('jwk',pair.privateKey),locator:randomCode()};
-    }
-    save();
-    if(legacy)report('Updated to five-digit codes. Pair your previous contacts again.');
-  }
-  privateKey=await crypto.subtle.importKey('jwk',identity.privateJwk,alg,false,['sign']);
+  const prior=stored?.identity;
+  const db=await openIdentityVault();
+  try{
+    let record=await vaultRead(db);
+    if(!record){
+      const old=prior?.privateJwk&&keyPattern.test(prior.key)?{key:prior.key,privateJwk:prior.privateJwk}:legacy?.privateJwk&&keyPattern.test(legacy.code)?{key:legacy.code,privateJwk:legacy.privateJwk}:null;
+      if(old){
+        record={key:old.key,privateKey:await crypto.subtle.importKey('jwk',old.privateJwk,alg,false,['sign'])};
+      }else{
+        const pair=await crypto.subtle.generateKey(alg,false,['sign','verify']);
+        record={key:encode(await crypto.subtle.exportKey('raw',pair.publicKey)),privateKey:pair.privateKey};
+        if(prior?.key)contacts=[];
+      }
+      await verifyIdentity(record);
+      await vaultCreate(db,record);
+    }else await verifyIdentity(record);
+    if(prior?.key&&prior.key!==record.key){contacts=[];report('Device identity changed. Pair your devices again.');}
+    identity={key:record.key,locator:prior?.key===record.key&&codePattern.test(prior.locator)?prior.locator:randomCode()};
+    privateKey=record.privateKey;
+    // Only public identity metadata belongs in localStorage. Do not start a
+    // connection if we could not remove the legacy exportable private key.
+    if(!save())throw Error('Could not save public device settings. Secure storage is required.');
+    try{localStorage.removeItem(oldKey)}catch{throw Error('Could not remove the old device identity. Clear Control site data and pair again.');}
+  }finally{db.close();}
   $('my-fingerprint').textContent=await fingerprint(identity.key);
-  if(storageWarning)report('Browser storage is unavailable. Device identity will not persist after closing.');
   if(!window.Peer)throw Error('Could not load the screen-share library.');
   update();startPeer();refreshTrust();
 }
+
 let inputEnabled=false,lastMove=0,fHeld=false,fSent=false,fChord=false;const chordKeys=new Map();
 const fMap={Digit1:'F1',Digit2:'F2',Digit3:'F3',Digit4:'F4',Digit5:'F5',Digit6:'F6',Digit7:'F7',Digit8:'F8',Digit9:'F9',Digit0:'F10',Minus:'F11',Equal:'F12'};
 function emitInput(event){const s=current;if(inputEnabled&&s?.role==='viewer'&&s.phase==='controlling')send(s,{type:'input',event});}
