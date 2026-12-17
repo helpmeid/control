@@ -1,7 +1,8 @@
-const {app,BrowserWindow,ipcMain,desktopCapturer,dialog,screen,globalShortcut}=require('electron');
+const {app,BrowserWindow,ipcMain,desktopCapturer,dialog,screen,globalShortcut,Menu,net,shell}=require('electron');
 const {spawn}=require('node:child_process');
 const path=require('node:path');
 const {validate}=require('./input.cjs');
+const {createUpdateChecker}=require('./updates.cjs');
 let win,helper,approvedUntil=0,active=false,starting=false,generation=0,lease,rateTime=0,count=0;
 const local=e=>win&&!win.isDestroyed()&&e.sender===win.webContents&&e.senderFrame===win.webContents.mainFrame;
 function stop(notify=true){
@@ -9,12 +10,12 @@ function stop(notify=true){
   const child=helper;helper=null;
   if(child){try{child.stdin.end(JSON.stringify({type:'release'})+'\n')}catch{}}
   if(win&&!win.isDestroyed()){
-    win.setAlwaysOnTop(false);win.setTitle('Control 3.0.0');
+    win.setAlwaysOnTop(false);win.setTitle('Control '+app.getVersion());
     if(notify)win.webContents.send('control:stopped');
   }
 }
 app.whenReady().then(()=>{
-  win=new BrowserWindow({width:1040,height:800,title:'Control 3.0.0',webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false,webSecurity:true,backgroundThrottling:false}});
+  win=new BrowserWindow({width:1040,height:800,title:'Control '+app.getVersion(),webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false,webSecurity:true,backgroundThrottling:false}});
   const wc=win.webContents;
   wc.setWindowOpenHandler(()=>({action:'deny'}));
   wc.on('will-navigate',e=>{e.preventDefault();stop()});
@@ -66,6 +67,16 @@ app.whenReady().then(()=>{
     try{helper.stdin.write(JSON.stringify(data)+'\n')}catch{stop()}
   });
   ipcMain.on('control:stop',e=>{if(local(e))stop(false)});
+  const checker=createUpdateChecker({fetch:net.fetch.bind(net),dialog,shell,version:app.getVersion(),getWindow:()=>win,downloads:app.getPath('downloads'),isBusy:()=>active||starting||Date.now()<=approvedUntil});
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    {label:'Control',submenu:[{label:'Check for updates',click:()=>checker.check(true)},{type:'separator'},{role:'quit'}]},
+    {role:'editMenu'},{role:'viewMenu'}
+  ]));
+  if(app.isPackaged){
+    win.webContents.once('did-finish-load',()=>setTimeout(()=>checker.check(false),1500));
+    const interval=setInterval(()=>checker.check(false),6*60*60*1000);
+    win.once('closed',()=>clearInterval(interval));
+  }
   win.loadFile(path.join(__dirname,'..','index.html'));
 });
 app.on('before-quit',()=>{stop(false);globalShortcut.unregisterAll()});

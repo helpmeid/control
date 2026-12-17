@@ -1,10 +1,10 @@
 # Control
 
-**Version 3.0.0** — custom Windows host and browser client for attended screen sharing and PC control.
+**Version 3.1.0** — custom Windows host and browser client for attended screen sharing and PC control.
 
 ## Custom Windows host
 
-1. Open the [Windows host installer workflow](https://github.com/helpmeid/control/actions/workflows/windows.yml). Select a successful build, download the **Control-Windows-Installer** artifact and extract the installer. This hobby build is unsigned; do not disable Windows security to install it.
+1. Open [Control Releases](https://github.com/helpmeid/control/releases/latest) and download the Windows installer, or download/extract the **Control-Windows-Installer** artifact from a successful [build](https://github.com/helpmeid/control/actions/workflows/windows.yml). This hobby build is unsigned; do not disable Windows security to install it.
 2. Install and open Control on your own PC. Keep the window running. The host is an Electron app with a bundled Windows input helper, not a shortcut to another remote desktop product.
 3. On your Chromebook, open the [Control page](https://helpmeid.github.io/control/) if Pages is enabled, or download and open [loader.html](https://github.com/helpmeid/control/blob/main/loader.html).
 4. Select **Allow pairing** in the Windows app. On the Chromebook, enter a device name and the five-digit Windows code. Check the complete fingerprints on both devices and confirm both.
@@ -12,6 +12,12 @@
 6. The Windows owner can stop at any time using **Stop control** or **Ctrl+Shift+F12**. Remote input also expires after 30 minutes. Closing Control stops access.
 
 **Limits:** This is attended control for your own PC, not unattended access. The Windows app captures only the primary display; it does not capture audio or operate elevated/UAC screens. Keyboard mapping is primarily US layout; browser-reserved shortcuts and some special keys are unavailable. Windows x64 is the initial build target. No stealth service, startup persistence or network-policy bypass is included. A managed Chromebook or restricted network may prevent the connection; use only networks and devices where access is allowed.
+
+## Windows updates
+
+Starting with 3.1.0, the installed app checks GitHub Releases on launch and every six hours. You can also choose **Control → Check for updates**. It offers newer stable versions only. After your approval it downloads the exact installer from this repository and verifies its size and GitHub-provided SHA-256 digest. It reveals the downloaded file in Explorer; close Control, review and run the installer yourself. No downloaded executable is launched automatically. A checksum is not a code-signing certificate; these installers remain unsigned. Never bypass Windows protection. Existing device pairings use the same local app data as 3.0.0.
+
+Builds on main publish a release when the version in package.json is bumped; already published versions are not overwritten. The browser loader checks for updates independently.
 
 ## Browser screen sharing
 

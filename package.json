@@ -1,11 +1,11 @@
 {
   "name": "control-windows",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "private": true,
   "description": "Attended Control Windows host",
   "main": "windows/main.cjs",
   "scripts": {
-    "test": "node tests/pairing.cjs && node tests/host.cjs",
+    "test": "node tests/pairing.cjs && node tests/host.cjs && node tests/updates.cjs",
     "start": "electron .",
     "dist": "electron-builder --win nsis --x64 --publish never"
   },
