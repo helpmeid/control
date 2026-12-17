@@ -2,7 +2,8 @@ const {app,BrowserWindow,ipcMain,desktopCapturer,dialog,screen,globalShortcut,Me
 const {spawn}=require('node:child_process');
 const path=require('node:path');
 const {validate}=require('./input.cjs');
-const {createUpdateChecker}=require('./updates.cjs');
+const {createUpdateChecker,launchUpdateRunner}=require('./updates.cjs');
+const {startupShortcutPath,hasStartupShortcut,setStartupShortcut}=require('./startup.cjs');
 const {createChallengeVerifier,createTrustStore}=require('./trust.cjs');
 const challenges=createChallengeVerifier();
 let trust,verifiedPeer=null,approvedPeer=null,rememberApproved=false;
@@ -17,10 +18,12 @@ function stop(notify=true){
     if(notify)win.webContents.send('control:stopped');
   }
 }
-app.whenReady().then(()=>{
+app.whenReady().then(async()=>{
   trust=createTrustStore({file:path.join(app.getPath('userData'),'trusted-devices-v1.bin'),protect:s=>{if(!safeStorage.isEncryptionAvailable())throw Error('Windows account encryption unavailable');return safeStorage.encryptString(s)},unprotect:b=>safeStorage.decryptString(b)});
   win=new BrowserWindow({width:1040,height:800,title:'Control '+app.getVersion(),webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false,webSecurity:true,backgroundThrottling:false}});
   const wc=win.webContents;
+  const startupShortcut=startupShortcutPath(app.getPath('appData'));
+  const startupEnabled=app.isPackaged&&process.platform==='win32'&&await hasStartupShortcut(startupShortcut);
   wc.setWindowOpenHandler(()=>({action:'deny'}));
   wc.on('will-navigate',e=>{e.preventDefault();stop()});
   wc.on('render-process-gone',()=>stop(false));
@@ -85,14 +88,32 @@ app.whenReady().then(()=>{
     try{helper.stdin.write(JSON.stringify(data)+'\n')}catch{stop()}
   });
   ipcMain.on('control:stop',e=>{if(local(e))stop(false)});
-  const checker=createUpdateChecker({fetch:net.fetch.bind(net),dialog,shell,version:app.getVersion(),getWindow:()=>win,downloads:app.getPath('downloads'),isBusy:()=>active||starting||applyingUpdate||Date.now()<=approvedUntil,installedExecutable:app.isPackaged?process.execPath:null,applyUpdate:async file=>{
+  const checker=createUpdateChecker({fetch:net.fetch.bind(net),dialog,shell,version:app.getVersion(),getWindow:()=>win,downloads:app.getPath('downloads'),isBusy:()=>active||starting||applyingUpdate||Date.now()<=approvedUntil,installedExecutable:app.isPackaged?process.execPath:null,applyUpdate:async(file,{version,digest,signer})=>{
     if(active||starting||applyingUpdate||Date.now()<=approvedUntil)throw Error('End the control session before updating.');
     applyingUpdate=true;
-    try{const error=await shell.openPath(file);if(error)throw Error(error);app.quit();}
+    try{
+      if(process.platform!=='win32'||!app.isPackaged)throw Error('Automatic installation is available only for the installed Windows app.');
+      const script=path.join(process.resourcesPath,'helper','update-runner.ps1');
+      await launchUpdateRunner({spawn,systemRoot:process.env.SystemRoot,script,installer:file,installDirectory:path.dirname(process.execPath),appExecutable:process.execPath,parentProcessId:process.pid,version,digest,signer});
+      app.quit();
+    }
     catch(e){applyingUpdate=false;throw e;}
   }});
+  const startupItem={label:'Launch Control when I sign in',type:'checkbox',checked:startupEnabled,click:async item=>{
+    const enable=item.checked;
+    try{
+      if(enable){
+        const consent=await dialog.showMessageBox(win,{type:'question',title:'Launch Control at sign-in?',message:'Allow Control to start when you sign in to Windows?',detail:'This creates a standard shortcut in your Windows Startup folder. Control will not enable remote control without your local approval.',buttons:['Not now','Allow'],defaultId:0,cancelId:0});
+        if(consent.response!==1){item.checked=false;return;}
+      }
+      await setStartupShortcut({shortcut:startupShortcut,target:process.execPath,shell,enabled:enable});
+    }catch(error){
+      item.checked=!enable;
+      await dialog.showMessageBox(win,{type:'error',title:'Startup setting unavailable',message:'Could not update the Windows Startup shortcut.',detail:String(error.message||error)});
+    }
+  }};
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    {label:'Control',submenu:[{label:'Check for updates',click:()=>checker.check(true)},{label:'Revoke all remembered devices',click:async()=>{if(active||starting)return;const r=await dialog.showMessageBox(win,{type:'warning',message:'Remove all remembered Windows device authorizations?',detail:'Pairings remain in the app; subsequent sessions still require local approval.',buttons:['Cancel','Revoke all'],defaultId:0,cancelId:0});if(r.response===1&&!active&&!starting){try{trust.clear();stop(false);win.webContents.send('control:trust-changed')}catch{await dialog.showMessageBox(win,{type:'error',message:'Could not clear Windows trust storage.'})}}}},{type:'separator'},{role:'quit'}]},
+    {label:'Control',submenu:[{label:'Check for updates',click:()=>checker.check(true)},...(app.isPackaged&&process.platform==='win32'?[startupItem]:[]),{label:'Revoke all remembered devices',click:async()=>{if(active||starting)return;const r=await dialog.showMessageBox(win,{type:'warning',message:'Remove all remembered Windows device authorizations?',detail:'Pairings remain in the app; subsequent sessions still require local approval.',buttons:['Cancel','Revoke all'],defaultId:0,cancelId:0});if(r.response===1&&!active&&!starting){try{trust.clear();stop(false);win.webContents.send('control:trust-changed')}catch{await dialog.showMessageBox(win,{type:'error',message:'Could not clear Windows trust storage.'})}}}},{type:'separator'},{role:'quit'}]},
     {role:'editMenu'},{role:'viewMenu'}
   ]));
   if(app.isPackaged){

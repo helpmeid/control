@@ -1,11 +1,11 @@
 {
   "name": "control-windows",
-  "version": "3.4.0",
+  "version": "3.5.0",
   "private": true,
   "description": "Attended Control Windows host",
   "main": "windows/main.cjs",
   "scripts": {
-    "test": "node tests/pairing.cjs && node tests/host.cjs && node tests/updates.cjs && node tests/trust.cjs",
+    "test": "node tests/pairing.cjs && node tests/host.cjs && node tests/updates.cjs && node tests/trust.cjs && node tests/startup.cjs",
     "start": "electron .",
     "dist": "electron-builder --win nsis --x64 --publish never"
   },
@@ -26,6 +26,10 @@
       {
         "from": "windows/publish",
         "to": "helper"
+      },
+      {
+        "from": "windows/update-runner.ps1",
+        "to": "helper/update-runner.ps1"
       }
     ],
     "win": {
@@ -35,7 +39,8 @@
       "oneClick": false,
       "perMachine": false,
       "allowElevation": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": false,
+      "runAfterFinish": false
     },
     "artifactName": "Control-Setup-${version}.${ext}"
   }

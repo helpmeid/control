@@ -1,6 +1,7 @@
 const fs=require('node:fs');
 const fsp=require('node:fs/promises');
 const path=require('node:path');
+const os=require('node:os');
 const {createHash}=require('node:crypto');
 const {Readable,Transform}=require('node:stream');
 const {pipeline}=require('node:stream/promises');
@@ -30,10 +31,13 @@ function releaseAsset(release,current){
   return {version,name,url,size:asset.size,digest:asset.digest.slice(7).toLowerCase()};
 }
 async function downloadAsset(asset,fetch,downloads){
-  await fsp.mkdir(downloads,{recursive:true});
-  const directory=await fsp.mkdtemp(path.join(downloads,'Control-update-'));
+  if(!/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(asset.version)||!/^([a-f0-9]{64})$/i.test(asset.digest))throw Error('Invalid update metadata.');
+  const directory=path.join(downloads,'Control-update-'+asset.version+'-'+asset.digest.slice(0,16));
+  await fsp.mkdir(directory,{recursive:true});
   const temporary=path.join(directory,asset.name+'.part');
   const finished=path.join(directory,asset.name);
+  if(await verifyDownloadedFile(finished,asset))return finished;
+  await fsp.rm(finished,{force:true});
   let received=0;const hash=createHash('sha256');
   const verify=new Transform({transform(chunk,_enc,cb){
     received+=chunk.length;if(received>asset.size)return cb(Error('Installer exceeds expected size.'));
@@ -47,7 +51,7 @@ async function downloadAsset(asset,fetch,downloads){
     if(received!==asset.size||hash.digest('hex')!==asset.digest)throw Error('Installer checksum or size did not match. The file was deleted.');
     await fsp.rename(temporary,finished);
     return finished;
-  }catch(error){await fsp.rm(directory,{recursive:true,force:true});throw error}
+  }catch(error){await fsp.rm(temporary,{force:true});throw error}
 }
 // Windows validates Authenticode trust. Pin the full certificate SHA-256 of
 // the currently installed executable, not an untrusted publisher string.
@@ -105,7 +109,8 @@ function createUpdateChecker({fetch,dialog,shell,version,getWindow,downloads,isB
         if(done.response!==1||win.isDestroyed()||isBusy())return;
         if(!await verifyDownloadedFile(file,asset)||!await samePublisher(installedExecutable,file,getSigner))throw Error('Update verification failed immediately before installation.');
         if(win.isDestroyed()||isBusy())return;
-        await applyUpdate(file);
+        const signer=await getSigner(installedExecutable);
+        await applyUpdate(file,{version:asset.version,digest:asset.digest,signer});
       }else{
         const done=await dialog.showMessageBox(win,{type:'warning',title:'Manual update required',message:'Control '+asset.version+' downloaded and checksum verified.',detail:'A matching trusted Windows publisher signature could not be verified, so Control will not launch this installer. You can review the release and download manually; never bypass Windows protection.',buttons:['Close','Show installer'],defaultId:0,cancelId:0});
         if(done.response===1&&!isBusy())shell.showItemInFolder(file);
@@ -115,4 +120,50 @@ function createUpdateChecker({fetch,dialog,shell,version,getWindow,downloads,isB
     }finally{if(downloading&&!win.isDestroyed())win.setProgressBar(-1);checking=false}
   }};
 }
-module.exports={newer,releaseAsset,downloadAsset,createUpdateChecker,samePublisher,verifyDownloadedFile};
+function launchUpdateRunner({spawn,systemRoot,script,installer,installDirectory,appExecutable,parentProcessId,version,digest,signer}){
+  if(!systemRoot||!script||!installer||!installDirectory||!appExecutable||!Number.isInteger(parentProcessId)||!versionParts(version)||!/^([a-f0-9]{64})$/i.test(digest||'')||!/^([a-f0-9]{64})$/i.test(signer||''))throw Error('Invalid verified update launch configuration.');
+  const powershell=path.win32.join(systemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
+  return fsp.mkdtemp(path.join(os.tmpdir(),'control-update-runner-')).then(async directory=>{
+    const readyFile=path.join(directory,'ready');
+    let child,exited=false,exitCode;
+    try{
+      child=spawn(powershell,[
+        '-NoProfile','-NonInteractive','-File',script,
+        '-InstallerPath',installer,
+        '-InstallDirectory',installDirectory,
+        '-AppExecutable',appExecutable,
+        '-ParentProcessId',String(parentProcessId),
+        '-ExpectedVersion',version,
+        '-ExpectedDigest',digest,
+        '-ExpectedSigner',signer,
+        '-ReadyFile',readyFile
+      ],{detached:true,stdio:'ignore',windowsHide:true});
+      child.once('exit',code=>{exited=true;exitCode=code});
+      await new Promise((resolve,reject)=>{
+        let settled=false;
+        const fail=error=>{if(settled)return;settled=true;reject(error)};
+        child.once('error',fail);
+        child.once('spawn',()=>{
+          const waitForReady=async()=>{
+            const deadline=Date.now()+15000;
+            while(Date.now()<deadline){
+              try{await fsp.access(readyFile);if(!settled){settled=true;resolve()}return}
+              catch(error){if(error.code!=='ENOENT')throw error}
+              if(exited){fail(Error('The update helper exited before it could start (code '+exitCode+').'));return}
+              await new Promise(done=>setTimeout(done,50));
+            }
+            fail(Error('The update helper did not start in time.'));
+          };
+          waitForReady().catch(fail);
+        });
+      });
+      child.unref();
+    }catch(error){
+      if(child&&!exited)child.kill();
+      throw error;
+    }finally{
+      await fsp.rm(directory,{recursive:true,force:true});
+    }
+  });
+}
+module.exports={newer,releaseAsset,downloadAsset,createUpdateChecker,samePublisher,verifyDownloadedFile,launchUpdateRunner};
