@@ -6,6 +6,7 @@ internal static class Program {
     [DllImport("user32.dll")] static extern void mouse_event(uint flags,uint x,uint y,uint data,UIntPtr extra);
     [DllImport("user32.dll")] static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+    static System.Drawing.Rectangle selectedBounds;
     static readonly HashSet<byte> held=new();
     static readonly HashSet<int> buttons=new();
     static readonly uint[] downFlags={2,32,8},upFlags={4,64,16};
@@ -32,7 +33,7 @@ internal static class Program {
     static bool Move(JsonElement e) {
         double x=e.GetProperty("x").GetDouble(),y=e.GetProperty("y").GetDouble();
         if(!double.IsFinite(x)||!double.IsFinite(y)||x<0||x>1||y<0||y>1)return false;
-        var bounds=Screen.PrimaryScreen!.Bounds;
+        var bounds=selectedBounds;
         return SetCursorPos(bounds.X+(int)Math.Round(x*(bounds.Width-1)),bounds.Y+(int)Math.Round(y*(bounds.Height-1)));
     }
     static void Handle(JsonElement e) {
@@ -53,8 +54,11 @@ internal static class Program {
             case "release": Release();break;
         }
     }
-    [STAThread] static void Main() {
+    [STAThread] static void Main(string[] args) {
         SetProcessDpiAwarenessContext(new IntPtr(-4));
+        if(args.Length!=4||!int.TryParse(args[0],out int x)||!int.TryParse(args[1],out int y)||!int.TryParse(args[2],out int w)||!int.TryParse(args[3],out int h)||w<=0||h<=0)return;
+        selectedBounds=new System.Drawing.Rectangle(x,y,w,h);
+        if(!Screen.AllScreens.Any(s=>s.Bounds==selectedBounds))return;
         try {
             string? line;
             while((line=Console.ReadLine())!=null) {

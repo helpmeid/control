@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Control</title>
+<link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAAD1UlEQVR4nO2dMXLbMBBFvzK+mA/hzm59i6RIbuHW7nwIH00pMhw7FgEuQBAgdt8rNRqSwn9YAKQESQAAABCRy4iTvrxfryPOOwPPD5eumXQ5GYHXc7QQhx6c4NtxlAjND0rox9NShh+tDiQRfi9atnMTk0ov6M+v+xandcnP3x9F799bDXYLYA2f0MuxyrBHgl0CbIVP6O3YkqFWgmoBcuET/HHkRKiRoGoSSPjjyLVvzeSwWADCH09LCYpKRurgBD+O1JBgHQ7MFYDwz0mq/a2VwCQA4Z+bPRI0vRMI87EpAL1/DmqrQFYAwp+LGgmKhwDCPzel+TAHCE5SgLWyQe+fg7WcUsMAFSA4qwLwxQ6frOVqrgCU/7mw5sUQEBwECM6NAMz+/WBZDdx1u5oEr29lX4L0yNPjuA42TACC/2RpixEidBeA4NOMEKHrJJDwbfRsJ1YBwekmAL2/jF7tRQUITpdJ4JbNI5dBo8m1zevbx+FtM7wCRA5fGv/5hwsAY0GA4CBAcBAgOAgQHAQIDgIEBwGCgwDBQYDgIEBwXAlQuskiOBJgCR8JynAhwPfQkcDO9AKkwkYCG9MLkPvRChJsM70AEhLswYUAEj9fq8WNAFJaAqpAGlcCSEhQijsBJCQowaUAOZDgf9wKwMrAhlsBJCSw4FoAieXhFu4FoKfncS1ALnwqwz/cCkD4NlwKQPh23AlA+GW4EoDwy3EjAOHX4UIAwq9n+E6he2kd/p77BjPKNn0FSDX6jGGMYHoBpNuwCd+OCwGkz9AJvww3AkiEX8PwSWCPvfBK6C3R6B1Uuwjw9Hi/uSEi3NKjY7gaAqCcbgKcqczPQK/2ogIEp6sAVAEbPdup+ypg+XBM/G4J8Z9BC4jwSch/DVsY8eFz0kUbppgEBgcBgoMAwUGA4CBAcBAgOAgQHAQIDgIEBwGCgwDBGf4sYA9HPEjac8wZnyNQAYKDAMG5EeD54XL5/hr77MzJWm7f86UCBAcBgmMWgGFgLqx5rS4Dnx8ul5f367XpFR3AjMuukazN7xgCgpMUgNXAvFhm/wtUgOAUC0AVODel+WQFSJUNJDgnqVxSOUqGCoAEc1ATvsQcIDwmAagC56a290sFFQAJzsme8CXJ9Kav5O4QsktXP3Idzxq+VDEHyB2catCHVuFLlZNAJBhHy/CliiHgK1sPjBgS2rHVsWrCl3YKIG1LsIAM5ViraW34UgMBJLsEC8iQpnQI3RO+1EiAhRm+Q+CFvcEvNL0T2OqiIE/Ldj40MCpCO47qXF16LCLUc3RVHVKyESINwygAAHTiLwe8e4hlCHbUAAAAAElFTkSuQmCC">
 <style>
 :root{color-scheme:dark;font:15px/1.5 system-ui,sans-serif;background:#0d1119;color:#e9eef7;--muted:#a1aec3;--line:#2b374a;--accent:#9aabff}
 *{box-sizing:border-box} [hidden]{display:none!important}
@@ -26,6 +27,7 @@ button:hover:not(:disabled),a.action:hover{background:#354666} button:disabled{o
 #contacts{list-style:none;padding:0;margin:14px 0 0}.device{border-top:1px solid var(--line);padding:12px 0}.device strong{display:block;overflow-wrap:anywhere}
 #session{border-color:#53689b} #session-message{color:#eef2ff} #remote-fingerprint{padding:12px;background:#0d1320;border-radius:8px;user-select:all}
 video{width:auto;max-width:100%;max-height:70vh;background:#070a10;border-radius:10px;margin:12px 0;display:block}
+video:fullscreen{width:100vw;height:100vh;max-width:none;max-height:none;object-fit:contain;border-radius:0;margin:0;background:#000} #latency.good{color:#8ce5b5} #latency.slow{color:#ffbd8c}
 #message{min-height:1.5em;grid-column:1/-1;margin:0}
 footer{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space-between;background:#0d1119e8;border-top:1px solid var(--line);padding:9px 24px;font:12px ui-monospace,monospace;color:var(--muted)}
 a{color:#b3c0ff} .remote-actions{margin-top:16px}
@@ -34,7 +36,7 @@ a{color:#b3c0ff} .remote-actions{margin-top:16px}
 <script defer src="peerjs-1.5.5.min.js"></script>
 </head>
 <body>
-<header><div class="brand"><span class="mark" aria-hidden="true"></span><div><h1>Control</h1><span class="muted">Your devices, connected</span></div></div><span id="signal" role="status">Connecting…</span></header>
+<header><div class="brand"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAAD1UlEQVR4nO2dMXLbMBBFvzK+mA/hzm59i6RIbuHW7nwIH00pMhw7FgEuQBAgdt8rNRqSwn9YAKQESQAAABCRy4iTvrxfryPOOwPPD5eumXQ5GYHXc7QQhx6c4NtxlAjND0rox9NShh+tDiQRfi9atnMTk0ov6M+v+xandcnP3x9F799bDXYLYA2f0MuxyrBHgl0CbIVP6O3YkqFWgmoBcuET/HHkRKiRoGoSSPjjyLVvzeSwWADCH09LCYpKRurgBD+O1JBgHQ7MFYDwz0mq/a2VwCQA4Z+bPRI0vRMI87EpAL1/DmqrQFYAwp+LGgmKhwDCPzel+TAHCE5SgLWyQe+fg7WcUsMAFSA4qwLwxQ6frOVqrgCU/7mw5sUQEBwECM6NAMz+/WBZDdx1u5oEr29lX4L0yNPjuA42TACC/2RpixEidBeA4NOMEKHrJJDwbfRsJ1YBwekmAL2/jF7tRQUITpdJ4JbNI5dBo8m1zevbx+FtM7wCRA5fGv/5hwsAY0GA4CBAcBAgOAgQHAQIDgIEBwGCgwDBQYDgIEBwXAlQuskiOBJgCR8JynAhwPfQkcDO9AKkwkYCG9MLkPvRChJsM70AEhLswYUAEj9fq8WNAFJaAqpAGlcCSEhQijsBJCQowaUAOZDgf9wKwMrAhlsBJCSw4FoAieXhFu4FoKfncS1ALnwqwz/cCkD4NlwKQPh23AlA+GW4EoDwy3EjAOHX4UIAwq9n+E6he2kd/p77BjPKNn0FSDX6jGGMYHoBpNuwCd+OCwGkz9AJvww3AkiEX8PwSWCPvfBK6C3R6B1Uuwjw9Hi/uSEi3NKjY7gaAqCcbgKcqczPQK/2ogIEp6sAVAEbPdup+ypg+XBM/G4J8Z9BC4jwSch/DVsY8eFz0kUbppgEBgcBgoMAwUGA4CBAcBAgOAgQHAQIDgIEBwGCgwDBGf4sYA9HPEjac8wZnyNQAYKDAMG5EeD54XL5/hr77MzJWm7f86UCBAcBgmMWgGFgLqx5rS4Dnx8ul5f367XpFR3AjMuukazN7xgCgpMUgNXAvFhm/wtUgOAUC0AVODel+WQFSJUNJDgnqVxSOUqGCoAEc1ATvsQcIDwmAagC56a290sFFQAJzsme8CXJ9Kav5O4QsktXP3Idzxq+VDEHyB2catCHVuFLlZNAJBhHy/CliiHgK1sPjBgS2rHVsWrCl3YKIG1LsIAM5ViraW34UgMBJLsEC8iQpnQI3RO+1EiAhRm+Q+CFvcEvNL0T2OqiIE/Ldj40MCpCO47qXF16LCLUc3RVHVKyESINwygAAHTiLwe8e4hlCHbUAAAAAElFTkSuQmCC" width="48" height="48" alt="Control logo"><div><h1>Control</h1><span class="muted">Your devices, connected</span></div></div><span id="signal" role="status">Connecting…</span></header>
 <main>
 <section aria-labelledby="your-heading">
 <h2 id="your-heading">This device</h2>
@@ -57,7 +59,7 @@ a{color:#b3c0ff} .remote-actions{margin-top:16px}
 <section class="wide" id="session" aria-labelledby="session-heading" hidden>
 <h2 id="session-heading">Connection</h2><p id="session-message" aria-live="polite"></p>
 <div id="verification" hidden><label for="remote-fingerprint">Other device fingerprint</label><div class="key" id="remote-fingerprint"></div><p>Check that this fingerprint exactly matches the one displayed on the other device. Both devices must confirm.</p></div>
-<video id="screen" autoplay playsinline controls hidden tabindex="0" aria-label="Shared screen"></video><div class="row" id="control-tools" hidden><button id="control-focus" type="button">Enable keyboard and mouse</button><span class="muted">Click the video to focus; use Esc to release input.</span></div>
+<video id="screen" autoplay playsinline controls hidden tabindex="0" aria-label="Shared screen"></video><div class="row" id="view-tools" hidden><button id="fullscreen" type="button">Fullscreen</button><span id="latency" class="muted" hidden>Round-trip latency: measuring…</span></div><div class="row" id="control-tools" hidden><button id="control-focus" type="button">Enable keyboard and mouse</button><span class="muted">Click video to focus. Esc releases input. Hold F + 1–9, 0 (F10), − (F11), = (F12).</span></div>
 <div class="row"><button id="accept" class="primary" type="button" hidden>Confirm fingerprint</button><button id="end" type="button">Cancel</button></div>
 </section>
 <section class="wide" aria-labelledby="remote-heading">
@@ -66,7 +68,7 @@ a{color:#b3c0ff} .remote-actions{margin-top:16px}
 </section>
 <p id="message" role="status"></p>
 </main>
-<footer><span id="version">Control · v3.1.0</span><span>Peer-to-peer screen sharing &amp; control</span></footer>
+<footer><span id="version">Control · v3.2.0</span><span>Peer-to-peer screen sharing &amp; control</span></footer>
 <script type="module">
 const $=id=>document.getElementById(id);
 const nativeHost=window.controlHost; const inputTypes=new Set(['move','button','wheel','key','release']);
@@ -140,7 +142,7 @@ function send(s,data){if(current===s&&s.wire.open)s.wire.send(data)}
 function finish(text,notify=true){
   const s=current;if(!s)return;
   if(notify)send(s,{type:'end'});
-  releaseInput();current=null;clearTimeout(s.timer);$('control-tools').hidden=true;if(nativeHost&&s.purpose==='control')nativeHost.stop();
+  releaseInput();current=null;clearTimeout(s.timer);clearInterval(s.pingTimer);$('control-tools').hidden=true;$('view-tools').hidden=true;$('latency').hidden=true;if(document.fullscreenElement===video)document.exitFullscreen?.().catch(()=>{});if(nativeHost&&s.purpose==='control')nativeHost.stop();
   s.capture?.getTracks().forEach(t=>t.stop());
   s.media?.close();
   if(notify&&s.wire.open)setTimeout(()=>s.wire.close(),250);else s.wire.close();
@@ -204,6 +206,10 @@ async function handle(s,d){
   if(d.type==='paired'&&s.purpose==='pair'&&s.phase==='pairing'){
     s.remoteApproved=true;completePair(s);return;
   }
+  if(s.purpose==='control'&&s.role==='sharer'&&s.phase==='sharing'&&s.controlActive&&d.type==='ping'&&Number.isSafeInteger(d.id)){send(s,{type:'pong',id:d.id});return;}
+  if(s.purpose==='control'&&s.role==='viewer'&&s.phase==='controlling'&&d.type==='pong'&&s.ping?.id===d.id){
+    const ms=Date.now()-s.ping.time; if(ms>=0){$('latency').textContent='Round-trip latency: '+ms+' ms';$('latency').classList.toggle('good',ms<50);$('latency').classList.toggle('slow',ms>=50);}s.ping=null;return;
+  }
   if(s.purpose==='control'&&s.role==='sharer'&&s.phase==='sharing'&&s.controlActive&&d.type==='input'&&inputTypes.has(d.event?.type)){nativeHost?.input(d.event);return;}
   if(!['view','control'].includes(s.purpose))return;
   if(d.type==='ready'&&s.role==='viewer'){
@@ -239,19 +245,32 @@ $('accept').onclick=async()=>{
   if(s.phase!=='approval')return;
   if(s.purpose==='control'&&!nativeHost)return finish('Open the native Windows host to approve control.');
   if(!navigator.mediaDevices?.getDisplayMedia)return finish('This browser does not support screen sharing here.');
-  s.phase='choosing';describe(s,nativeHost?'Approve primary-display capture in the Windows dialog.':'Choose a screen, window or tab to share.','','Cancel');
+  s.phase='choosing';describe(s,nativeHost?'Choose a display and approve in the Windows dialog.':'Choose a screen, window or tab to share.','','Cancel');
   try{
-    const stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
+    if(s.purpose==='control'&&nativeHost?.prepare&&!(await nativeHost.prepare()))return finish('Could not prepare control approval.');
+    if(current!==s)return;
+    const stream=await navigator.mediaDevices.getDisplayMedia({video:s.purpose==='control'?{width:{ideal:1280,max:1920},height:{ideal:720,max:1080},frameRate:{ideal:60,max:60}}:true,audio:false});
+    if(s.purpose==='control')try{stream.getVideoTracks()[0].contentHint='motion'}catch{}
     if(current!==s){stream.getTracks().forEach(t=>t.stop());return}
     s.capture=stream;
     if(s.purpose==='control'){if(!nativeHost||!await nativeHost.start()){stream.getTracks().forEach(t=>t.stop());return finish('Native control approval was not granted.');}if(current!==s){nativeHost.stop();return;}s.controlActive=true;}
     stream.getVideoTracks()[0].addEventListener('ended',()=>{if(current===s)finish('You stopped sharing.')});
     s.phase='sharing';
     watchMedia(s,peer.call(peerId(s.person.locator),stream,{metadata:{token:s.token}}));
+    if(s.purpose==='control')tuneSender(s.media);
     clearTimeout(s.timer);describe(s,(s.purpose==='control'?'Your PC is being controlled by ':'Sharing your screen with ')+s.person.name+'.','',s.purpose==='control'?'Stop control':'Stop sharing');
   }catch{if(current===s)finish('Screen sharing canceled or unavailable.')}
 };
 $('end').onclick=()=>finish(current?.phase==='complete'?'Device paired.':'Connection ended.');
+function tuneSender(media){
+  const tune=()=>{
+    for(const sender of media?.peerConnection?.getSenders?.()||[]){
+      if(sender.track?.kind!=='video')continue;
+      try{const p=sender.getParameters();if(!p.encodings?.length)continue;p.degradationPreference='maintain-framerate';p.encodings[0].maxBitrate=3500000;p.encodings[0].maxFramerate=60;sender.setParameters(p).catch(()=>{});}catch{}
+    }
+  };
+  tune();media?.peerConnection?.addEventListener?.('connectionstatechange',tune);
+}
 function watchMedia(s,media){
   s.media=media;
   media.on('close',()=>{if(current===s)finish('Screen sharing ended.')});
@@ -306,7 +325,12 @@ function startPeer(){
     s.phase='receiving';watchMedia(s,media);
     media.on('stream',stream=>{
       if(current!==s)return;
-      clearTimeout(s.timer);$('screen').srcObject=stream;$('screen').hidden=false;describe(s,'Viewing '+s.person.name+'’s screen.','','End session');if(s.purpose==='control'){s.phase='controlling';$('control-tools').hidden=false;$('screen').controls=false;}else $('screen').controls=true;
+      clearTimeout(s.timer);$('screen').srcObject=stream;$('screen').hidden=false;describe(s,'Viewing '+s.person.name+'’s screen.','','End session');$('view-tools').hidden=false;if(s.purpose==='control'){
+        s.phase='controlling';$('control-tools').hidden=false;$('screen').controls=false;enableInput();
+        $('latency').hidden=false;$('latency').textContent='Round-trip latency: measuring…';
+        let id=0;const ping=()=>{if(current!==s)return;if(s.ping&&Date.now()-s.ping.time<3000)return;if(s.ping)$('latency').textContent='Round-trip latency: no reply';s.ping={id:++id,time:Date.now()};send(s,{type:'ping',id});};ping();s.pingTimer=setInterval(ping,1000);
+        for(const receiver of media.peerConnection?.getReceivers?.()||[])try{if(receiver.track?.kind==='video'&&'jitterBufferTarget' in receiver)receiver.jitterBufferTarget=0;}catch{}
+      }else $('screen').controls=true;
     });
     media.answer();
   });
@@ -332,19 +356,34 @@ async function setup(){
   if(!window.Peer)throw Error('Could not load the screen-share library.');
   update();startPeer();
 }
-let inputEnabled=false,lastMove=0;
+let inputEnabled=false,lastMove=0,fHeld=false,fSent=false,fChord=false;const chordKeys=new Map();
+const fMap={Digit1:'F1',Digit2:'F2',Digit3:'F3',Digit4:'F4',Digit5:'F5',Digit6:'F6',Digit7:'F7',Digit8:'F8',Digit9:'F9',Digit0:'F10',Minus:'F11',Equal:'F12'};
 function emitInput(event){const s=current;if(inputEnabled&&s?.role==='viewer'&&s.phase==='controlling')send(s,{type:'input',event});}
-function releaseInput(){if(inputEnabled)emitInput({type:'release'});inputEnabled=false;$('control-focus').textContent='Enable keyboard and mouse';}
-$('control-focus').onclick=()=>{if(inputEnabled)return releaseInput();if(current?.phase!=='controlling')return;inputEnabled=true;$('control-focus').textContent='Release keyboard and mouse';$('screen').focus();};
+function releaseInput(){if(inputEnabled)emitInput({type:'release'});inputEnabled=false;fHeld=fSent=fChord=false;chordKeys.clear();$('control-focus').textContent='Enable keyboard and mouse';}
+function enableInput(){if(current?.phase!=='controlling')return;inputEnabled=true;$('control-focus').textContent='Release keyboard and mouse';$('screen').focus();}
+$('control-focus').onclick=()=>{if(inputEnabled)return releaseInput();enableInput();};
+$('fullscreen').onclick=async()=>{try{if(document.fullscreenElement===video){await document.exitFullscreen();}else{await video.requestFullscreen();}enableInput();}catch{report('Fullscreen is not available in this browser.')}};
 const video=$('screen');
 function position(e){const r=video.getBoundingClientRect();const scale=Math.min(r.width/video.videoWidth,r.height/video.videoHeight),w=video.videoWidth*scale,h=video.videoHeight*scale;return {x:Math.max(0,Math.min(1,(e.clientX-r.left-(r.width-w)/2)/w)),y:Math.max(0,Math.min(1,(e.clientY-r.top-(r.height-h)/2)/h))};}
-video.onpointermove=e=>{if(!inputEnabled||Date.now()-lastMove<25)return;lastMove=Date.now();emitInput({type:'move',...position(e)});};
-video.onpointerdown=e=>{if(!inputEnabled)return;e.preventDefault();video.focus();video.setPointerCapture?.(e.pointerId);emitInput({type:'button',...position(e),button:e.button,down:true});};
+video.onpointermove=e=>{if(!inputEnabled||Date.now()-lastMove<16)return;const channel=current?.wire?.dataChannel;if((channel?.bufferedAmount||0)>2048)return;lastMove=Date.now();emitInput({type:'move',...position(e)});};
+video.onpointerdown=e=>{if(!inputEnabled&&current?.phase==='controlling')enableInput();if(!inputEnabled)return;e.preventDefault();video.focus();video.setPointerCapture?.(e.pointerId);emitInput({type:'button',...position(e),button:e.button,down:true});};
 video.onpointerup=e=>{if(!inputEnabled)return;e.preventDefault();emitInput({type:'button',...position(e),button:e.button,down:false});};
 video.onpointercancel=releaseInput;video.onlostpointercapture=e=>{if(inputEnabled&&e.buttons)releaseInput();};video.onblur=releaseInput;video.oncontextmenu=e=>{if(inputEnabled)e.preventDefault();};
 video.onwheel=e=>{if(inputEnabled){e.preventDefault();emitInput({type:'wheel',delta:Math.sign(e.deltaY)});}};
-video.onkeydown=e=>{if(!inputEnabled)return;e.preventDefault();if(e.code==='Escape'){releaseInput();return;}if(!e.repeat)emitInput({type:'key',code:e.code,down:true});};
-video.onkeyup=e=>{if(inputEnabled){e.preventDefault();emitInput({type:'key',code:e.code,down:false});}};
+function key(code,down){emitInput({type:'key',code,down});}
+video.onkeydown=e=>{
+  if(!inputEnabled)return;e.preventDefault();if(e.code==='Escape'){releaseInput();return;}if(e.repeat)return;
+  if(e.code==='KeyF'&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey){fHeld=true;fSent=fChord=false;return;}
+  if(fHeld&&!fSent&&fMap[e.code]){fChord=true;const fn=fMap[e.code];chordKeys.set(e.code,fn);key(fn,true);return;}
+  if(fHeld&&!fSent&&!fChord){key('KeyF',true);fSent=true;}
+  key(e.code,true);
+};
+video.onkeyup=e=>{
+  if(!inputEnabled)return;e.preventDefault();
+  if(chordKeys.has(e.code)){key(chordKeys.get(e.code),false);chordKeys.delete(e.code);return;}
+  if(e.code==='KeyF'&&fHeld){if(!fChord&&!fSent)key('KeyF',true);if(fSent||!fChord)key('KeyF',false);fHeld=fSent=fChord=false;return;}
+  key(e.code,false);
+};
 if(nativeHost)nativeHost.onStop(()=>finish('Local PC owner stopped control.'));
 addEventListener('blur',releaseInput);
 addEventListener('pagehide',()=>{finish('Connection ended.',false);clearTimeout(reconnectTimer);clearInterval(pairTimer);peer?.destroy()});

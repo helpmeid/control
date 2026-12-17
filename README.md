@@ -1,6 +1,6 @@
 # Control
 
-**Version 3.1.0** — custom Windows host and browser client for attended screen sharing and PC control.
+**Version 3.2.0** — custom Windows host and browser client for attended screen sharing and PC control.
 
 ## Custom Windows host
 
@@ -8,10 +8,10 @@
 2. Install and open Control on your own PC. Keep the window running. The host is an Electron app with a bundled Windows input helper, not a shortcut to another remote desktop product.
 3. On your Chromebook, open the [Control page](https://helpmeid.github.io/control/) if Pages is enabled, or download and open [loader.html](https://github.com/helpmeid/control/blob/main/loader.html).
 4. Select **Allow pairing** in the Windows app. On the Chromebook, enter a device name and the five-digit Windows code. Check the complete fingerprints on both devices and confirm both.
-5. Select **Done**, then **Control PC**. At the PC, select **Approve control**, approve screen sharing in the native dialog, and then approve the separate keyboard/mouse prompt. On the Chromebook, select **Enable keyboard and mouse** and focus the screen. Press Esc to release browser input.
+5. Select **Done**, then **Control PC**. At the PC, select **Approve control**, approve the combined screen and input consent dialog. On the Chromebook, input is enabled when the video arrives; click the screen to focus. Use **Fullscreen** to enlarge the stream. Hold F and press 1–9, 0, minus or equals for F1–F12 respectively. The live round-trip latency is a network/data-channel measurement, not end-to-end input-to-screen latency. Control targets low latency at up to 60 FPS, but under 50 ms is not guaranteed. Press Esc to release browser input.
 6. The Windows owner can stop at any time using **Stop control** or **Ctrl+Shift+F12**. Remote input also expires after 30 minutes. Closing Control stops access.
 
-**Limits:** This is attended control for your own PC, not unattended access. The Windows app captures only the primary display; it does not capture audio or operate elevated/UAC screens. Keyboard mapping is primarily US layout; browser-reserved shortcuts and some special keys are unavailable. Windows x64 is the initial build target. No stealth service, startup persistence or network-policy bypass is included. A managed Chromebook or restricted network may prevent the connection; use only networks and devices where access is allowed.
+**Limits:** This is attended control for your own PC, not unattended access. The Windows app can capture a display selected locally at session approval; end the session and reconnect to select another. Remote pointer coordinates are mapped to the selected monitor's Windows pixel bounds, and display changes stop the active session. It does not capture audio or operate elevated/UAC screens. Keyboard mapping is primarily US layout; browser-reserved shortcuts and some special keys are unavailable. Windows x64 is the initial build target. No stealth service, startup persistence or network-policy bypass is included. A managed Chromebook or restricted network may prevent the connection; use only networks and devices where access is allowed.
 
 ## Windows updates
 

@@ -3,10 +3,10 @@ const {spawn}=require('node:child_process');
 const path=require('node:path');
 const {validate}=require('./input.cjs');
 const {createUpdateChecker}=require('./updates.cjs');
-let win,helper,approvedUntil=0,active=false,starting=false,generation=0,lease,rateTime=0,count=0;
+let win,helper,approvedUntil=0,prepareUntil=0,approvedBounds=null,active=false,starting=false,generation=0,lease,rateTime=0,count=0;
 const local=e=>win&&!win.isDestroyed()&&e.sender===win.webContents&&e.senderFrame===win.webContents.mainFrame;
 function stop(notify=true){
-  generation++; active=false;approvedUntil=0;clearTimeout(lease);
+  generation++; active=false;approvedUntil=0;prepareUntil=0;approvedBounds=null;clearTimeout(lease);
   const child=helper;helper=null;
   if(child){try{child.stdin.end(JSON.stringify({type:'release'})+'\n')}catch{}}
   if(win&&!win.isDestroyed()){
@@ -25,30 +25,38 @@ app.whenReady().then(()=>{
   // The capture-specific handler below still performs local consent; allow only
   // the trusted app's display permission to reach it (including older Electron's media label).
   ses.setPermissionRequestHandler((requester,permission,callback,details)=>callback(requester===wc&&details.isMainFrame!==false&&(permission==='display-capture'||(permission==='media'&&Array.isArray(details.mediaTypes)&&details.mediaTypes.length===0))));
+  ipcMain.handle('control:prepare',e=>{if(!local(e)||active||starting)return false;prepareUntil=Date.now()+10000;return true});
   ses.setDisplayMediaRequestHandler(async(req,callback)=>{
     approvedUntil=0;
     if(req.frame!==wc.mainFrame||!req.userGesture||!req.videoRequested||req.audioRequested||active)return callback(null);
-    const nonce=generation;
+    const nonce=generation,control=Date.now()<prepareUntil;prepareUntil=0;approvedBounds=null;
     try{
-      const result=await dialog.showMessageBox(win,{type:'warning',title:'Share primary display?',message:'Share your primary Windows screen with the paired device?',detail:'Only approve a request you expect. No audio is captured.',buttons:['Cancel','Share screen'],defaultId:0,cancelId:0});
-      if(result.response!==1||nonce!==generation||win.isDestroyed())return callback(null);
       const sources=await desktopCapturer.getSources({types:['screen'],thumbnailSize:{width:0,height:0}});
-      const source=sources.find(s=>s.display_id===String(screen.getPrimaryDisplay().id));
-      if(!source||nonce!==generation)return callback(null);
-      approvedUntil=Date.now()+30000;callback({video:source});
+      const displays=screen.getAllDisplays().map(d=>({display:d,source:sources.find(s=>s.display_id===String(d.id))})).filter(d=>d.source);
+      if(!displays.length||nonce!==generation||!win||win.isDestroyed())return callback(null);
+      const primary=screen.getPrimaryDisplay().id;
+      const labels=displays.map(({display:d},i)=>(control?'Control ':'Share ')+(d.label||'Display '+(i+1))+(d.id===primary?' (primary)':'')+' · '+d.size.width+'×'+d.size.height);
+      const result=await dialog.showMessageBox(win,{type:'warning',title:control?'Allow remote control?':'Share a display?',message:control?'Select a display to share and allow the verified device to use your keyboard and mouse.':'Choose the Windows display to share with the paired device.',detail:control?'Stay at this PC. Stop from Control or press Ctrl+Shift+F12. Session expires after 30 minutes.':'Only approve a request you expect. No audio is captured.',buttons:['Cancel',...labels],defaultId:0,cancelId:0});
+      const selected=displays[result.response-1];
+      if(!selected||nonce!==generation||!win||win.isDestroyed())return callback(null);
+      if(control){
+        const bounds=screen.dipToScreenRect(null,selected.display.bounds);
+        if(!bounds||![bounds.x,bounds.y,bounds.width,bounds.height].every(Number.isInteger)||bounds.width<=0||bounds.height<=0)return callback(null);
+        approvedBounds=bounds;approvedUntil=Date.now()+30000;
+      }
+      callback({video:selected.source});
     }catch{callback(null)}
   });
   // Stop on display changes rather than risking sending clicks to another monitor.
-  for(const event of ['display-added','display-removed','display-metrics-changed'])screen.on(event,()=>{if(active)stop()});
+  for(const event of ['display-added','display-removed','display-metrics-changed'])screen.on(event,()=>{if(active||starting||approvedUntil||prepareUntil)stop()});
   const emergency=globalShortcut.register('CommandOrControl+Shift+F12',()=>stop());
   ipcMain.handle('control:start',async e=>{
     if(!local(e)||!emergency||active||starting||Date.now()>approvedUntil||process.platform!=='win32')return false;
-    const nonce=++generation;starting=true;approvedUntil=0;
+    const nonce=++generation,bounds=approvedBounds;starting=true;approvedUntil=0;approvedBounds=null;
     try{
-      const result=await dialog.showMessageBox(win,{type:'warning',title:'Allow remote keyboard and mouse?',message:'Allow the verified device to operate your primary display?',detail:'Stay at this PC. Your screen will be visible to the other device. Stop anytime in Control or press Ctrl+Shift+F12. Session expires after 30 minutes.',buttons:['Deny','Allow control'],defaultId:0,cancelId:0});
-      if(result.response!==1||nonce!==generation||!local(e))return false;
+      if(nonce!==generation||!local(e)||!bounds)return false;
       const exe=app.isPackaged?path.join(process.resourcesPath,'helper','ControlInput.exe'):path.join(__dirname,'publish','ControlInput.exe');
-      const child=spawn(exe,[],{stdio:['pipe','ignore','ignore'],windowsHide:true,shell:false});
+      const child=spawn(exe,[bounds.x,bounds.y,bounds.width,bounds.height].map(String),{stdio:['pipe','ignore','ignore'],windowsHide:true,shell:false});
       helper=child;
       child.stdin.on('error',()=>{if(helper===child)stop()});
       child.on('exit',()=>{if(helper===child)stop()});
