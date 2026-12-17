@@ -1,34 +1,33 @@
 # Control
 
-Version **2.0.0** — browser-based screen sharing and a shortcut for trusted remote desktop access to your own Windows PC.
+**Version 3.0.0** — custom Windows host and browser client for attended screen sharing and PC control.
+
+## Custom Windows host
+
+1. Open the [Windows host installer workflow](https://github.com/helpmeid/control/actions/workflows/windows.yml). Select a successful build, download the **Control-Windows-Installer** artifact and extract the installer. This hobby build is unsigned; do not disable Windows security to install it.
+2. Install and open Control on your own PC. Keep the window running. The host is an Electron app with a bundled Windows input helper, not a shortcut to another remote desktop product.
+3. On your Chromebook, open the [Control page](https://helpmeid.github.io/control/) if Pages is enabled, or download and open [loader.html](https://github.com/helpmeid/control/blob/main/loader.html).
+4. Select **Allow pairing** in the Windows app. On the Chromebook, enter a device name and the five-digit Windows code. Check the complete fingerprints on both devices and confirm both.
+5. Select **Done**, then **Control PC**. At the PC, select **Approve control**, approve screen sharing in the native dialog, and then approve the separate keyboard/mouse prompt. On the Chromebook, select **Enable keyboard and mouse** and focus the screen. Press Esc to release browser input.
+6. The Windows owner can stop at any time using **Stop control** or **Ctrl+Shift+F12**. Remote input also expires after 30 minutes. Closing Control stops access.
+
+**Limits:** This is attended control for your own PC, not unattended access. The Windows app captures only the primary display; it does not capture audio or operate elevated/UAC screens. Keyboard mapping is primarily US layout; browser-reserved shortcuts and some special keys are unavailable. Windows x64 is the initial build target. No stealth service, startup persistence or network-policy bypass is included. A managed Chromebook or restricted network may prevent the connection; use only networks and devices where access is allowed.
 
 ## Browser screen sharing
 
-1. Open Control on both devices. Use the [hosted page](https://helpmeid.github.io/control/) if GitHub Pages is enabled, or download and open [loader.html](https://github.com/helpmeid/control/blob/main/loader.html) in a supported browser. The loader checks GitHub for updates when opened. Network and browser restrictions still apply.
-2. On the receiving device, select **Allow pairing**. This opens a two-minute pairing window.
-3. On the other device, enter a name and the receiving device's five-digit code, then select **Pair device**.
-4. In both windows, compare the other device's complete fingerprint to the fingerprint on that device. Confirm only if they match. Both devices must confirm before pairing is complete.
-5. Select **Done**, then **View screen** next to a saved device. The sharing device must select **Share screen** and choose a screen, window or tab. Stop at any time.
+Browsers can still pair and use **View screen**. Both devices check fingerprints and the sharing browser chooses what to share. A browser cannot act as a Windows control host.
 
-The five digits are a locator, not a password. Device identity is verified using pinned ECDSA public keys; each session uses fresh challenges. Pairing is closed by default. Remove a saved device to revoke it locally. Old v1 contacts must be paired again with the new five-digit codes. If a code is occupied, Control chooses a new code; re-pair affected contacts. Browser storage must remain available to retain the same identity.
-
-Browser screen sharing is view-only. It cannot silently capture a screen or send keyboard and mouse input. It requires both browsers to be open and a network that permits the signaling and WebRTC connection. Some networks or NAT combinations may prevent connections; no dedicated relay service is configured.
-
-## Windows remote control
-
-For unattended access **to your own PC**, use the established Chrome Remote Desktop Windows host rather than a custom background service. This is separate from Control's peer-to-peer browser feature.
-
-1. On your Windows PC, open [Chrome Remote Desktop](https://remotedesktop.google.com/access), or download [Control-Windows.url](https://github.com/helpmeid/control/blob/main/Control-Windows.url) using GitHub's download button and open the shortcut. This shortcut opens the official setup page; it is not an installer or a native Control host.
-2. Under **Set up remote access**, download and install the official host. Sign in with your own Google account, name the PC and set a strong private PIN.
-3. Keep the PC powered on, connected and configured to permit remote access. On your Chromebook or another authorized device, open the same remote-access page, sign into the same account, choose your PC and follow the PIN prompts.
-4. To disable remote access, remove the PC from the remote-access page or uninstall the official host. Secure your Google account with two-step verification.
-
-The Chromebook must be allowed to use Chrome Remote Desktop. The loader does not circumvent managed network or device restrictions. See [Google's setup guide](https://support.google.com/chrome/answer/1649523).
+Five-digit codes locate peers and are not passwords. Saved device keys are pinned; remote control additionally signs both data-channel DTLS fingerprints in the fresh challenge transcript. Browser/local app data retains device identities. Remove saved devices to revoke them locally. The default PeerJS service provides signaling and does not provide a guaranteed TURN relay. The separate media connection still relies on the signaling service; this project has not had a security audit and must not be used for sensitive systems. Pair only devices you recognize, and do not leave an approved session unattended.
 
 ## Development
 
-Serve the files from a secure context (HTTPS or local development localhost). The vendored PeerJS dependency is included in the repository. Control uses the default PeerJS signaling service. The loader downloads the current index and verifies the pinned PeerJS dependency before rendering it.
+Node 22+, Windows x64 and .NET 8 SDK:
+```sh
+npm install
+npm test
+dotnet publish windows/ControlInput.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o windows/publish
+npm start
+npm run dist
+```
 
-Run the local protocol regression tests with `node tests/pairing.cjs` (Node 20+). They use actual WebCrypto with mocked DOM, signaling and media; they do not test a real remote desktop or live network.
-
-This is an unaudited hobby project. Five-digit codes are not authentication secrets. Do not use the browser sharing feature for sensitive or production systems.
+The tests exercise the actual browser protocol using WebCrypto and mocks, plus input validation. They do not test real network streaming, the Windows desktop, or the installer. The GitHub Actions Windows workflow runs tests, publishes the .NET helper and builds the unsigned installer. Test real hardware with a local owner present before relying on it.

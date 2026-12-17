@@ -1,0 +1,42 @@
+{
+  "name": "control-windows",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Attended Control Windows host",
+  "main": "windows/main.cjs",
+  "scripts": {
+    "test": "node tests/pairing.cjs && node tests/host.cjs",
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --x64"
+  },
+  "devDependencies": {
+    "electron": "^44.3.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.helpmeid.control",
+    "productName": "Control",
+    "files": [
+      "index.html",
+      "peerjs-1.5.5.min.js",
+      "windows/*.cjs",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "windows/publish",
+        "to": "helper"
+      }
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "artifactName": "Control-Setup-${version}.${ext}"
+  }
+}

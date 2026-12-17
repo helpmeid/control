@@ -1,0 +1,5 @@
+node_modules/
+dist/
+windows/publish/
+windows/bin/
+windows/obj/

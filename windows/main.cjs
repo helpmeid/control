@@ -1,0 +1,70 @@
+const {app,BrowserWindow,ipcMain,desktopCapturer,dialog,screen,globalShortcut}=require('electron');
+const {spawn}=require('node:child_process');
+const path=require('node:path');
+const {validate}=require('./input.cjs');
+let win,helper,approvedUntil=0,active=false,starting=false,generation=0,lease,rateTime=0,count=0;
+const local=e=>win&&!win.isDestroyed()&&e.sender===win.webContents&&e.senderFrame===win.webContents.mainFrame;
+function stop(notify=true){
+  generation++; active=false;approvedUntil=0;clearTimeout(lease);
+  const child=helper;helper=null;
+  if(child){try{child.stdin.end(JSON.stringify({type:'release'})+'\n')}catch{}}
+  if(win&&!win.isDestroyed()){
+    win.setAlwaysOnTop(false);win.setTitle('Control 3.0.0');
+    if(notify)win.webContents.send('control:stopped');
+  }
+}
+app.whenReady().then(()=>{
+  win=new BrowserWindow({width:1040,height:800,title:'Control 3.0.0',webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false,webSecurity:true,backgroundThrottling:false}});
+  const wc=win.webContents;
+  wc.setWindowOpenHandler(()=>({action:'deny'}));
+  wc.on('will-navigate',e=>{e.preventDefault();stop()});
+  wc.on('render-process-gone',()=>stop(false));
+  win.on('closed',()=>{stop(false);win=null});
+  const ses=wc.session;
+  ses.setPermissionRequestHandler((_wc,_permission,callback)=>callback(false));
+  ses.setDisplayMediaRequestHandler(async(req,callback)=>{
+    approvedUntil=0;
+    if(req.frame!==wc.mainFrame||!req.userGesture||!req.videoRequested||req.audioRequested||active)return callback(null);
+    const nonce=generation;
+    try{
+      const result=await dialog.showMessageBox(win,{type:'warning',title:'Share primary display?',message:'Share your primary Windows screen with the paired device?',detail:'Only approve a request you expect. No audio is captured.',buttons:['Cancel','Share screen'],defaultId:0,cancelId:0});
+      if(result.response!==1||nonce!==generation||win.isDestroyed())return callback(null);
+      const sources=await desktopCapturer.getSources({types:['screen'],thumbnailSize:{width:0,height:0}});
+      const source=sources.find(s=>s.display_id===String(screen.getPrimaryDisplay().id));
+      if(!source||nonce!==generation)return callback(null);
+      approvedUntil=Date.now()+30000;callback({video:source});
+    }catch{callback(null)}
+  });
+  // Stop on display changes rather than risking sending clicks to another monitor.
+  for(const event of ['display-added','display-removed','display-metrics-changed'])screen.on(event,()=>{if(active)stop()});
+  const emergency=globalShortcut.register('CommandOrControl+Shift+F12',()=>stop());
+  ipcMain.handle('control:start',async e=>{
+    if(!local(e)||!emergency||active||starting||Date.now()>approvedUntil||process.platform!=='win32')return false;
+    const nonce=++generation;starting=true;approvedUntil=0;
+    try{
+      const result=await dialog.showMessageBox(win,{type:'warning',title:'Allow remote keyboard and mouse?',message:'Allow the verified device to operate your primary display?',detail:'Stay at this PC. Your screen will be visible to the other device. Stop anytime in Control or press Ctrl+Shift+F12. Session expires after 30 minutes.',buttons:['Deny','Allow control'],defaultId:0,cancelId:0});
+      if(result.response!==1||nonce!==generation||!local(e))return false;
+      const exe=app.isPackaged?path.join(process.resourcesPath,'helper','ControlInput.exe'):path.join(__dirname,'publish','ControlInput.exe');
+      const child=spawn(exe,[],{stdio:['pipe','ignore','ignore'],windowsHide:true,shell:false});
+      helper=child;
+      child.stdin.on('error',()=>{if(helper===child)stop()});
+      child.on('exit',()=>{if(helper===child)stop()});
+      await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});
+      if(helper!==child||nonce!==generation){child.stdin.end();return false;}
+      active=true;rateTime=0;count=0;
+      win.setAlwaysOnTop(true);win.setTitle('CONTROL ACTIVE — Ctrl+Shift+F12 to stop');
+      lease=setTimeout(()=>stop(),30*60*1000);return true;
+    }catch{stop();return false}finally{starting=false}
+  });
+  ipcMain.on('control:input',(e,event)=>{
+    if(!local(e)||!active||!helper)return;
+    const data=validate(event);if(!data)return;
+    const now=Date.now();if(now-rateTime>=1000){rateTime=now;count=0;}
+    if(++count>180||helper.stdin.writableLength>8192){stop();return;}
+    try{helper.stdin.write(JSON.stringify(data)+'\n')}catch{stop()}
+  });
+  ipcMain.on('control:stop',e=>{if(local(e))stop(false)});
+  win.loadFile(path.join(__dirname,'..','index.html'));
+});
+app.on('before-quit',()=>{stop(false);globalShortcut.unregisterAll()});
+app.on('window-all-closed',()=>app.quit());
