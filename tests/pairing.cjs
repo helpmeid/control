@@ -3,6 +3,7 @@
 // signaling transport and capture. This is not a live WebRTC/network test.
 const assert=require('node:assert/strict');
 const vm=require('node:vm');
+const {createChallengeVerifier}=require('../windows/trust.cjs');
 const fs=require('node:fs');
 const path=require('node:path');
 const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
@@ -38,7 +39,7 @@ class Peer extends Events{
     const outbound=new Wire(target,options.metadata),remote=peers.get(target);
     if(!remote){later(()=>this.emit('error',{type:'peer-unavailable'}));return outbound}
     const inbound=new Wire(this.id,options.metadata);outbound.other=inbound;inbound.other=outbound;
-    const a={sdp:'a=fingerprint:sha-256 A1'},b={sdp:'a=fingerprint:sha-256 B2'};
+    const a={sdp:'a=fingerprint:sha-256 '+Array(32).fill('A1').join(':')},b={sdp:'a=fingerprint:sha-256 '+Array(32).fill('B2').join(':')};
     outbound.peerConnection={localDescription:a,remoteDescription:b};inbound.peerConnection={localDescription:b,remoteDescription:a};
     later(()=>{remote.emit('connection',inbound);inbound.open=outbound.open=true;inbound.emit('open');outbound.emit('open')});
     return outbound;
@@ -60,8 +61,8 @@ class Element{
 function device(saved=new Map(),host=false){
   const elements=new Map(),element=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id)};
   const pageEvents={};
-  let captureCalls=0,starts=0,stops=0;const inputs=[];const controlHost=host?{start:async()=>{starts++;return true},stop:()=>stops++,input:d=>inputs.push(d),onStop:()=>{}}:undefined;
-  const sandbox={window:{isSecureContext:true,Peer,controlHost},crypto,TextEncoder,Uint8Array,Uint32Array,btoa,atob,
+  let captureCalls=0,starts=0,stops=0,proofs=0,checked=false;const inputs=[];const verifier=createChallengeVerifier();const controlHost=host?{issueChallenge:async m=>{checked=false;return verifier.issue(m)},verifyProof:async p=>{checked=!!verifier.consume(p);if(checked)proofs++;return checked},prepare:async()=>checked,start:async()=>{if(!checked)return false;starts++;return true},stop:()=>{stops++;checked=false;verifier.clear()},input:d=>inputs.push(d),onStop:()=>{}}:undefined;
+  const sandbox={window:{isSecureContext:true,Peer,controlHost},crypto,TextEncoder,TextDecoder,Uint8Array,Uint32Array,btoa,atob,
     document:{getElementById:element,createElement:()=>new Element()},
     localStorage:{getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v)},
     navigator:{mediaDevices:{getDisplayMedia:async()=>{captureCalls++;const track={stop(){},addEventListener(){}};return {getTracks:()=>[track],getVideoTracks:()=>[track]}}}},
@@ -69,7 +70,7 @@ function device(saved=new Map(),host=false){
     setInterval:(fn,ms)=>setInterval(fn,ms).unref(),clearInterval,
     addEventListener:(n,f)=>pageEvents[n]=f,console};
   vm.createContext(sandbox);vm.runInContext(source,sandbox);
-  return {element,saved,inputs,starts:()=>starts,stops:()=>stops,close:()=>pageEvents.pagehide(),capture:()=>captureCalls,contacts:()=>JSON.parse(saved.get('control-v2')||'{}').contacts||[]};
+  return {element,saved,inputs,proofs:()=>proofs,starts:()=>starts,stops:()=>stops,close:()=>pageEvents.pagehide(),capture:()=>captureCalls,contacts:()=>JSON.parse(saved.get('control-v2')||'{}').contacts||[]};
 }
 const click=(d,id)=>d.element(id).onclick();
 const pair=(a,name,code)=>{a.element('contact-name').value=name;a.element('contact-code').value=code;a.element('add-contact').onsubmit({preventDefault(){}})};
@@ -118,11 +119,11 @@ const view=d=>d.element('contacts').children[0].children[1].onclick();
   click(a,'end');await until(()=>b.element('session').hidden);
   const control=()=>a.element('contacts').children[0].children[3].onclick();
   control();await until(()=>b.element('accept').textContent==='Approve control'&&!b.element('accept').hidden);
-  assert.equal(b.starts(),0);click(b,'end');await until(()=>a.element('session').hidden);
+  assert.equal(b.starts(),0);assert.equal(b.proofs(),1);click(b,'end');await until(()=>a.element('session').hidden);
   assert.equal(b.starts(),0);
   control();await until(()=>b.element('accept').textContent==='Approve control'&&!b.element('accept').hidden);
   await click(b,'accept');await until(()=>!a.element('control-tools').hidden);
-  assert.equal(b.starts(),1);
+  assert.equal(b.starts(),1);assert.equal(b.proofs(),2);
   a.element('screen').onkeydown({code:'KeyA',preventDefault(){}});
   await until(()=>b.inputs.length===1);assert.equal(b.inputs[0].code,'KeyA');
   const ke=code=>({code,preventDefault(){}});

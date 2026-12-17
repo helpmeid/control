@@ -1,12 +1,15 @@
-const {app,BrowserWindow,ipcMain,desktopCapturer,dialog,screen,globalShortcut,Menu,net,shell}=require('electron');
+const {app,BrowserWindow,ipcMain,desktopCapturer,dialog,screen,globalShortcut,Menu,net,shell,safeStorage}=require('electron');
 const {spawn}=require('node:child_process');
 const path=require('node:path');
 const {validate}=require('./input.cjs');
 const {createUpdateChecker}=require('./updates.cjs');
+const {createChallengeVerifier,createTrustStore}=require('./trust.cjs');
+const challenges=createChallengeVerifier();
+let trust,verifiedPeer=null,approvedPeer=null,rememberApproved=false;
 let applyingUpdate=false,win,helper,approvedUntil=0,prepareUntil=0,approvedBounds=null,active=false,starting=false,generation=0,lease,rateTime=0,count=0;
 const local=e=>win&&!win.isDestroyed()&&e.sender===win.webContents&&e.senderFrame===win.webContents.mainFrame;
 function stop(notify=true){
-  generation++; active=false;approvedUntil=0;prepareUntil=0;approvedBounds=null;clearTimeout(lease);
+  generation++; challenges.clear();verifiedPeer=null;approvedPeer=null;rememberApproved=false;active=false;approvedUntil=0;prepareUntil=0;approvedBounds=null;clearTimeout(lease);
   const child=helper;helper=null;
   if(child){try{child.stdin.end(JSON.stringify({type:'release'})+'\n')}catch{}}
   if(win&&!win.isDestroyed()){
@@ -15,6 +18,7 @@ function stop(notify=true){
   }
 }
 app.whenReady().then(()=>{
+  trust=createTrustStore({file:path.join(app.getPath('userData'),'trusted-devices-v1.bin'),protect:s=>{if(!safeStorage.isEncryptionAvailable())throw Error('Windows account encryption unavailable');return safeStorage.encryptString(s)},unprotect:b=>safeStorage.decryptString(b)});
   win=new BrowserWindow({width:1040,height:800,title:'Control '+app.getVersion(),webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false,webSecurity:true,backgroundThrottling:false}});
   const wc=win.webContents;
   wc.setWindowOpenHandler(()=>({action:'deny'}));
@@ -25,24 +29,28 @@ app.whenReady().then(()=>{
   // The capture-specific handler below still performs local consent; allow only
   // the trusted app's display permission to reach it (including older Electron's media label).
   ses.setPermissionRequestHandler((requester,permission,callback,details)=>callback(requester===wc&&details.isMainFrame!==false&&(permission==='display-capture'||(permission==='media'&&Array.isArray(details.mediaTypes)&&details.mediaTypes.length===0))));
-  ipcMain.handle('control:prepare',e=>{if(!local(e)||active||starting||applyingUpdate)return false;prepareUntil=Date.now()+10000;return true});
+  ipcMain.handle('control:challenge',(e,metadata)=>{if(!local(e)||active||starting||applyingUpdate)return null;verifiedPeer=null;return challenges.issue(metadata);});
+  ipcMain.handle('control:verify',(e,message)=>{if(!local(e)||active||starting||applyingUpdate)return false;verifiedPeer=challenges.consume(message);return !!verifiedPeer;});
+  ipcMain.handle('control:trusted-list',e=>local(e)?trust.list():[]);
+  ipcMain.handle('control:revoke',(e,key)=>{if(!local(e)||active||starting)return false;try{trust.revoke(key);if(verifiedPeer?.key===key)stop(false);return true}catch{return false}});
+  ipcMain.handle('control:prepare',e=>{if(!local(e)||active||starting||applyingUpdate||!verifiedPeer||Date.now()>=verifiedPeer.expires)return false;prepareUntil=Date.now()+10000;return true});
   ses.setDisplayMediaRequestHandler(async(req,callback)=>{
     approvedUntil=0;
     if(req.frame!==wc.mainFrame||!req.userGesture||!req.videoRequested||req.audioRequested||active||applyingUpdate)return callback(null);
-    const nonce=generation,control=Date.now()<prepareUntil;prepareUntil=0;approvedBounds=null;
+    const nonce=generation,control=Date.now()<prepareUntil&&verifiedPeer&&Date.now()<verifiedPeer.expires,person=control?verifiedPeer:null;prepareUntil=0;approvedBounds=null;approvedPeer=null;rememberApproved=false;
     try{
       const sources=await desktopCapturer.getSources({types:['screen'],thumbnailSize:{width:0,height:0}});
       const displays=screen.getAllDisplays().map(d=>({display:d,source:sources.find(s=>s.display_id===String(d.id))})).filter(d=>d.source);
       if(!displays.length||nonce!==generation||!win||win.isDestroyed())return callback(null);
       const primary=screen.getPrimaryDisplay().id;
       const labels=displays.map(({display:d},i)=>(control?'Control ':'Share ')+(d.label||'Display '+(i+1))+(d.id===primary?' (primary)':'')+' · '+d.size.width+'×'+d.size.height);
-      const result=await dialog.showMessageBox(win,{type:'warning',title:control?'Allow remote control?':'Share a display?',message:control?'Select a display to share and allow the verified device to use your keyboard and mouse.':'Choose the Windows display to share with the paired device.',detail:control?'Stay at this PC. Stop from Control or press Ctrl+Shift+F12. Session expires after 30 minutes.':'Only approve a request you expect. No audio is captured.',buttons:['Cancel',...labels],defaultId:0,cancelId:0});
+      const result=await dialog.showMessageBox(win,{type:'warning',title:control?'Allow remote control?':'Share a display?',message:control?'Select a display to share and allow the verified device to use your keyboard and mouse.':'Choose the Windows display to share with the paired device.',detail:control?'Verified device '+person.locator+'\nFingerprint: '+person.fingerprint+'\nStay at this PC. Stop with Ctrl+Shift+F12. Local approval is still required for each session.':'Only approve a request you expect. No audio is captured.',...(control?{checkboxLabel:'Remember this verified device in Windows',checkboxChecked:true}:{}),buttons:['Cancel',...labels],defaultId:0,cancelId:0});
       const selected=displays[result.response-1];
       if(!selected||nonce!==generation||!win||win.isDestroyed())return callback(null);
       if(control){
         const bounds=screen.dipToScreenRect(null,selected.display.bounds);
         if(!bounds||![bounds.x,bounds.y,bounds.width,bounds.height].every(Number.isInteger)||bounds.width<=0||bounds.height<=0)return callback(null);
-        approvedBounds=bounds;approvedUntil=Date.now()+30000;
+        approvedBounds=bounds;approvedUntil=Date.now()+30000;approvedPeer=person;rememberApproved=result.checkboxChecked===true;
       }
       callback({video:selected.source});
     }catch{callback(null)}
@@ -52,9 +60,9 @@ app.whenReady().then(()=>{
   const emergency=globalShortcut.register('CommandOrControl+Shift+F12',()=>stop());
   ipcMain.handle('control:start',async e=>{
     if(!local(e)||!emergency||active||starting||applyingUpdate||Date.now()>approvedUntil||process.platform!=='win32')return false;
-    const nonce=++generation,bounds=approvedBounds;starting=true;approvedUntil=0;approvedBounds=null;
+    const nonce=++generation,bounds=approvedBounds,person=approvedPeer,remember=rememberApproved;starting=true;approvedUntil=0;approvedBounds=null;approvedPeer=null;rememberApproved=false;verifiedPeer=null;
     try{
-      if(nonce!==generation||!local(e)||!bounds)return false;
+      if(nonce!==generation||!local(e)||!bounds||!person)return false;
       const exe=app.isPackaged?path.join(process.resourcesPath,'helper','ControlInput.exe'):path.join(__dirname,'publish','ControlInput.exe');
       const child=spawn(exe,[bounds.x,bounds.y,bounds.width,bounds.height].map(String),{stdio:['pipe','ignore','ignore'],windowsHide:true,shell:false});
       helper=child;
@@ -63,6 +71,8 @@ app.whenReady().then(()=>{
       await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});
       if(helper!==child||nonce!==generation){child.stdin.end();return false;}
       active=true;rateTime=0;count=0;
+      if(remember){try{trust.remember(person.key)}catch{win.webContents.send('control:trust-error');}}
+      win.webContents.send('control:trust-changed');
       win.setAlwaysOnTop(true);win.setTitle('CONTROL ACTIVE — Ctrl+Shift+F12 to stop');
       lease=setTimeout(()=>stop(),30*60*1000);return true;
     }catch{stop();return false}finally{starting=false}
@@ -82,7 +92,7 @@ app.whenReady().then(()=>{
     catch(e){applyingUpdate=false;throw e;}
   }});
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    {label:'Control',submenu:[{label:'Check for updates',click:()=>checker.check(true)},{type:'separator'},{role:'quit'}]},
+    {label:'Control',submenu:[{label:'Check for updates',click:()=>checker.check(true)},{label:'Revoke all remembered devices',click:async()=>{if(active||starting)return;const r=await dialog.showMessageBox(win,{type:'warning',message:'Remove all remembered Windows device authorizations?',detail:'Pairings remain in the app; subsequent sessions still require local approval.',buttons:['Cancel','Revoke all'],defaultId:0,cancelId:0});if(r.response===1&&!active&&!starting){try{trust.clear();stop(false);win.webContents.send('control:trust-changed')}catch{await dialog.showMessageBox(win,{type:'error',message:'Could not clear Windows trust storage.'})}}}},{type:'separator'},{role:'quit'}]},
     {role:'editMenu'},{role:'viewMenu'}
   ]));
   if(app.isPackaged){

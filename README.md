@@ -1,6 +1,6 @@
 # Control
 
-**Version 3.3.0** — custom Windows host and browser client for attended screen sharing and PC control.
+**Version 3.4.0** — custom Windows host and browser client for attended screen sharing and PC control.
 
 ## Custom Windows host
 
@@ -12,6 +12,12 @@
 6. The Windows owner can stop at any time using **Stop control** or **Ctrl+Shift+F12**. Remote input also expires after 30 minutes. Closing Control stops access.
 
 **Limits:** This is attended control for your own PC, not unattended access. The Windows app can capture a display selected locally at session approval; end the session and reconnect to select another. Remote pointer coordinates are mapped to the selected monitor's Windows pixel bounds, and display changes stop the active session. It does not capture audio or operate elevated/UAC screens. Keyboard mapping is primarily US layout; browser-reserved shortcuts and some special keys are unavailable. Windows x64 is the initial build target. No stealth service, startup persistence or network-policy bypass is included. A managed Chromebook or restricted network may prevent the connection; use only networks and devices where access is allowed.
+
+## Windows trusted-device records
+
+In 3.4.0, local approval is still required for every control session. The Windows main process now generates a fresh one-use challenge and separately checks the peer's signed control transcript before permitting the native capture approval. A replayed, expired, malformed or mismatched proof is rejected. The initial local consent dialog can remember that specific verified public key in an account-encrypted Windows trust file. Remembered devices are labelled in the Windows app; removing one revokes its stored record. **Control → Revoke all remembered devices** clears these records.
+
+These records are groundwork for future authorization; they do not permit unattended capture or skip local consent. The renderer still supplies the WebRTC channel fingerprints and the media session remains separate, so the protocol requires independent security review before any unattended mode is enabled. Restarting the PC retains remembered identities if the Windows account encryption remains available.
 
 ## Windows updates
 

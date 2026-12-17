@@ -68,7 +68,7 @@ a{color:#b3c0ff} .remote-actions{margin-top:16px}
 </section>
 <p id="message" role="status"></p>
 </main>
-<footer><span id="version">Control · v3.3.0</span><span>Peer-to-peer screen sharing &amp; control</span></footer>
+<footer><span id="version">Control · v3.4.0</span><span>Peer-to-peer screen sharing &amp; control</span></footer>
 <script type="module">
 const $=id=>document.getElementById(id);
 const nativeHost=window.controlHost; const inputTypes=new Set(['move','button','wheel','key','release']);
@@ -86,6 +86,8 @@ const fromPeer=id=>id.startsWith('control-v2-')&&codePattern.test(id.slice(11))?
 const read=key=>{try{return JSON.parse(localStorage.getItem(key)||'null')}catch{return null}};
 const report=text=>{$('message').textContent=text};
 let identity,privateKey,contacts=[],peer,ready=false,current,pairUntil=0,reconnectTimer,pairTimer,collisions=0,storageWarning=false;
+let rememberedKeys=new Set();
+async function refreshTrust(){if(!nativeHost?.trustedList)return;try{const records=await nativeHost.trustedList();rememberedKeys=new Set(records.map(r=>r.key));update();}catch{report('Windows trust records could not be read.')}}
 function randomCode(){
   const values=new Uint32Array(1),max=Math.floor(2**32/100000)*100000;
   do{crypto.getRandomValues(values)}while(values[0]>=max);
@@ -112,13 +114,13 @@ function update(){
     const row=document.createElement('li');row.className='device';
     const details=document.createElement('div');details.className='grow';
     const name=document.createElement('strong');name.textContent=person.name;
-    const label=document.createElement('span');label.className='muted';label.textContent=person.locator+' · Verified';
+    const label=document.createElement('span');label.className='muted';label.textContent=person.locator+' · Verified'+(rememberedKeys.has(person.key)?' · Remembered on Windows':'');
     details.append(name,label);
     const connect=document.createElement('button');connect.textContent='View screen';connect.className='primary';
     connect.disabled=!ready||!!current;
     connect.onclick=()=>connectTo(person,true);
     const remove=document.createElement('button');remove.textContent='Remove';remove.className='danger';remove.disabled=!!current;
-    remove.onclick=()=>{contacts=contacts.filter(p=>p.key!==person.key);const saved=save();update();report(saved?'Device removed.':'Removed in this tab only. Clear Control’s site data before reconnecting to revoke the saved device.')};
+    remove.onclick=async()=>{if(nativeHost?.revoke&&!await nativeHost.revoke(person.key)){report('Could not revoke the Windows authorization. Try Control → Revoke all remembered devices.');return;}rememberedKeys.delete(person.key);contacts=contacts.filter(p=>p.key!==person.key);const saved=save();update();report(saved?'Device removed.':'Removed in this tab only. Clear Control’s site data before reconnecting to revoke the saved device.')};
     const control=document.createElement('button');control.textContent='Control PC';control.disabled=!ready||!!current;control.onclick=()=>connectTo(person,'control');
     row.append(details,connect,remove,control);list.append(row);
   }
@@ -164,13 +166,16 @@ function makeSession(person,wire,role,purpose){
   current=s;closePairWindow();
   $('session').hidden=false;report('');
   describe(s,'Verifying '+person.name+'…');s.timer=setTimeout(()=>{if(current===s)finish('Connection timed out. Make sure both devices are online.')},90000);
-  const hello=()=>{
-    if(s.sentHello||current!==s)return;s.sentHello=true;
-    send(s,{type:'hello',key:identity.key,challenge:s.challenge,purpose:s.purpose});
+  const hostControl=purpose==='control'&&role==='sharer'&&nativeHost?.issueChallenge;
+  s.challengeReady=hostControl?nativeHost.issueChallenge({peerKey:person.key,peerLocator:person.locator,hostKey:identity.key,hostLocator:identity.locator}).then(nonce=>{if(!noncePattern.test(nonce||''))throw Error('Host challenge unavailable');s.challenge=nonce;}):Promise.resolve();
+  const hello=async()=>{
+    try{await s.challengeReady;if(s.sentHello||current!==s)return;s.sentHello=true;
+      send(s,{type:'hello',key:identity.key,challenge:s.challenge,purpose:s.purpose});
+    }catch{if(current===s)finish('Windows host challenge failed.');}
   };
   wire.on('open',hello);if(wire.open)hello();
   wire.on('data',data=>{
-    s.queue=s.queue.then(()=>handle(s,data)).catch(()=>{if(current===s)finish('Could not verify the other device.')});
+    s.queue=s.queue.then(async()=>{await s.challengeReady;await hello();return handle(s,data)}).catch(()=>{if(current===s)finish('Could not verify the other device.')});
   });
   wire.on('close',()=>{if(current===s)finish('Connection closed.',false)});
   wire.on('error',()=>{if(current===s)finish('Connection failed.',false)});
@@ -191,6 +196,10 @@ async function handle(s,d){
   if(d.type==='proof'&&s.phase==='auth'&&s.remotePub){
     if(!sigPattern.test(d.signature)||!await crypto.subtle.verify(sigAlg,s.remotePub,decode(d.signature),transcript(s,false)))throw Error('Invalid proof');
     if(current!==s)return;
+    if(s.purpose==='control'&&s.role==='sharer'&&nativeHost?.verifyProof){
+      const verified=await nativeHost.verifyProof({transcript:new TextDecoder().decode(transcript(s,false)),signature:d.signature});
+      if(current!==s)return;if(!verified)throw Error('Windows host rejected identity proof');
+    }
     if(s.purpose==='pair'){
       s.phase='pairing';
       $('remote-fingerprint').textContent=await fingerprint(s.remoteKey);
@@ -354,7 +363,7 @@ async function setup(){
   $('my-fingerprint').textContent=await fingerprint(identity.key);
   if(storageWarning)report('Browser storage is unavailable. Device identity will not persist after closing.');
   if(!window.Peer)throw Error('Could not load the screen-share library.');
-  update();startPeer();
+  update();startPeer();refreshTrust();
 }
 let inputEnabled=false,lastMove=0,fHeld=false,fSent=false,fChord=false;const chordKeys=new Map();
 const fMap={Digit1:'F1',Digit2:'F2',Digit3:'F3',Digit4:'F4',Digit5:'F5',Digit6:'F6',Digit7:'F7',Digit8:'F8',Digit9:'F9',Digit0:'F10',Minus:'F11',Equal:'F12'};
@@ -384,7 +393,7 @@ video.onkeyup=e=>{
   if(e.code==='KeyF'&&fHeld){if(!fChord&&!fSent)key('KeyF',true);if(fSent||!fChord)key('KeyF',false);fHeld=fSent=fChord=false;return;}
   key(e.code,false);
 };
-if(nativeHost)nativeHost.onStop(()=>finish('Local PC owner stopped control.'));
+if(nativeHost){nativeHost.onStop(()=>finish('Local PC owner stopped control.'));nativeHost.onTrustChanged?.(refreshTrust);nativeHost.onTrustError?.(()=>report('Device verified for this session, but Windows could not save its authorization.'));}
 addEventListener('blur',releaseInput);
 addEventListener('pagehide',()=>{finish('Connection ended.',false);clearTimeout(reconnectTimer);clearInterval(pairTimer);peer?.destroy()});
 addEventListener('pageshow',e=>{if(e.persisted)location.reload()});

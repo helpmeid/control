@@ -1,5 +1,11 @@
 const {contextBridge,ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('controlHost',Object.freeze({
+  issueChallenge:metadata=>ipcRenderer.invoke('control:challenge',metadata),
+  verifyProof:message=>ipcRenderer.invoke('control:verify',message),
+  trustedList:()=>ipcRenderer.invoke('control:trusted-list'),
+  revoke:key=>ipcRenderer.invoke('control:revoke',key),
+  onTrustChanged:callback=>ipcRenderer.on('control:trust-changed',()=>callback()),
+  onTrustError:callback=>ipcRenderer.on('control:trust-error',()=>callback()),
   prepare:()=>ipcRenderer.invoke('control:prepare'),
   start:()=>ipcRenderer.invoke('control:start'),
   input:event=>ipcRenderer.send('control:input',event),
