@@ -21,7 +21,9 @@ app.whenReady().then(()=>{
   wc.on('render-process-gone',()=>stop(false));
   win.on('closed',()=>{stop(false);win=null});
   const ses=wc.session;
-  ses.setPermissionRequestHandler((_wc,_permission,callback)=>callback(false));
+  // The capture-specific handler below still performs local consent; allow only
+  // the trusted app's display permission to reach it (including older Electron's media label).
+  ses.setPermissionRequestHandler((requester,permission,callback,details)=>callback(requester===wc&&details.isMainFrame!==false&&(permission==='display-capture'||(permission==='media'&&Array.isArray(details.mediaTypes)&&details.mediaTypes.length===0))));
   ses.setDisplayMediaRequestHandler(async(req,callback)=>{
     approvedUntil=0;
     if(req.frame!==wc.mainFrame||!req.userGesture||!req.videoRequested||req.audioRequested||active)return callback(null);
