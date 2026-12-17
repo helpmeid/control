@@ -3,7 +3,7 @@ const {spawn}=require('node:child_process');
 const path=require('node:path');
 const {validate}=require('./input.cjs');
 const {createUpdateChecker}=require('./updates.cjs');
-let win,helper,approvedUntil=0,prepareUntil=0,approvedBounds=null,active=false,starting=false,generation=0,lease,rateTime=0,count=0;
+let applyingUpdate=false,win,helper,approvedUntil=0,prepareUntil=0,approvedBounds=null,active=false,starting=false,generation=0,lease,rateTime=0,count=0;
 const local=e=>win&&!win.isDestroyed()&&e.sender===win.webContents&&e.senderFrame===win.webContents.mainFrame;
 function stop(notify=true){
   generation++; active=false;approvedUntil=0;prepareUntil=0;approvedBounds=null;clearTimeout(lease);
@@ -25,10 +25,10 @@ app.whenReady().then(()=>{
   // The capture-specific handler below still performs local consent; allow only
   // the trusted app's display permission to reach it (including older Electron's media label).
   ses.setPermissionRequestHandler((requester,permission,callback,details)=>callback(requester===wc&&details.isMainFrame!==false&&(permission==='display-capture'||(permission==='media'&&Array.isArray(details.mediaTypes)&&details.mediaTypes.length===0))));
-  ipcMain.handle('control:prepare',e=>{if(!local(e)||active||starting)return false;prepareUntil=Date.now()+10000;return true});
+  ipcMain.handle('control:prepare',e=>{if(!local(e)||active||starting||applyingUpdate)return false;prepareUntil=Date.now()+10000;return true});
   ses.setDisplayMediaRequestHandler(async(req,callback)=>{
     approvedUntil=0;
-    if(req.frame!==wc.mainFrame||!req.userGesture||!req.videoRequested||req.audioRequested||active)return callback(null);
+    if(req.frame!==wc.mainFrame||!req.userGesture||!req.videoRequested||req.audioRequested||active||applyingUpdate)return callback(null);
     const nonce=generation,control=Date.now()<prepareUntil;prepareUntil=0;approvedBounds=null;
     try{
       const sources=await desktopCapturer.getSources({types:['screen'],thumbnailSize:{width:0,height:0}});
@@ -51,7 +51,7 @@ app.whenReady().then(()=>{
   for(const event of ['display-added','display-removed','display-metrics-changed'])screen.on(event,()=>{if(active||starting||approvedUntil||prepareUntil)stop()});
   const emergency=globalShortcut.register('CommandOrControl+Shift+F12',()=>stop());
   ipcMain.handle('control:start',async e=>{
-    if(!local(e)||!emergency||active||starting||Date.now()>approvedUntil||process.platform!=='win32')return false;
+    if(!local(e)||!emergency||active||starting||applyingUpdate||Date.now()>approvedUntil||process.platform!=='win32')return false;
     const nonce=++generation,bounds=approvedBounds;starting=true;approvedUntil=0;approvedBounds=null;
     try{
       if(nonce!==generation||!local(e)||!bounds)return false;
@@ -75,7 +75,12 @@ app.whenReady().then(()=>{
     try{helper.stdin.write(JSON.stringify(data)+'\n')}catch{stop()}
   });
   ipcMain.on('control:stop',e=>{if(local(e))stop(false)});
-  const checker=createUpdateChecker({fetch:net.fetch.bind(net),dialog,shell,version:app.getVersion(),getWindow:()=>win,downloads:app.getPath('downloads'),isBusy:()=>active||starting||Date.now()<=approvedUntil});
+  const checker=createUpdateChecker({fetch:net.fetch.bind(net),dialog,shell,version:app.getVersion(),getWindow:()=>win,downloads:app.getPath('downloads'),isBusy:()=>active||starting||applyingUpdate||Date.now()<=approvedUntil,installedExecutable:app.isPackaged?process.execPath:null,applyUpdate:async file=>{
+    if(active||starting||applyingUpdate||Date.now()<=approvedUntil)throw Error('End the control session before updating.');
+    applyingUpdate=true;
+    try{const error=await shell.openPath(file);if(error)throw Error(error);app.quit();}
+    catch(e){applyingUpdate=false;throw e;}
+  }});
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {label:'Control',submenu:[{label:'Check for updates',click:()=>checker.check(true)},{type:'separator'},{role:'quit'}]},
     {role:'editMenu'},{role:'viewMenu'}

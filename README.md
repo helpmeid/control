@@ -1,6 +1,6 @@
 # Control
 
-**Version 3.2.0** — custom Windows host and browser client for attended screen sharing and PC control.
+**Version 3.3.0** — custom Windows host and browser client for attended screen sharing and PC control.
 
 ## Custom Windows host
 
@@ -15,7 +15,9 @@
 
 ## Windows updates
 
-Starting with 3.1.0, the installed app checks GitHub Releases on launch and every six hours. You can also choose **Control → Check for updates**. It offers newer stable versions only. After your approval it downloads the exact installer from this repository and verifies its size and GitHub-provided SHA-256 digest. It reveals the downloaded file in Explorer; close Control, review and run the installer yourself. No downloaded executable is launched automatically. A checksum is not a code-signing certificate; these installers remain unsigned. Never bypass Windows protection. Existing device pairings use the same local app data as 3.0.0.
+Starting with 3.1.0, the installed app checks GitHub Releases on launch and every six hours. You can also choose **Control → Check for updates**. It offers newer stable versions only. After your approval it downloads the exact installer from this repository and verifies its size and GitHub-provided SHA-256 digest. Starting in 3.3.0, **Update & restart** opens the verified installer after local approval only when Windows validates Authenticode signatures on both the running app and the downloaded installer and the full certificate SHA-256 matches. It closes Control, and the installer handles replacing the files and relaunching. If either file is unsigned, the certificate changed or verification fails, direct installation stays disabled; the file can only be revealed for manual review. A checksum alone is not a publisher signature. Never bypass Windows protection.
+
+For signed builds, configure GitHub Actions repository secrets WIN_CSC_LINK (supported certificate material or certificate path as accepted by electron-builder) and WIN_CSC_KEY_PASSWORD. Keep keys private; do not commit them. A trusted Windows code-signing certificate or suitable signing service is required. If using a hardware-backed signing service, configure electron-builder for that provider instead. Install the first signed release manually to establish the trust anchor. Certificate rotation also requires a manually verified installation. Existing device pairings use the same local app data as 3.0.0.
 
 Builds on main publish a release when the version in package.json is bumped; already published versions are not overwritten. The browser loader checks for updates independently.
 

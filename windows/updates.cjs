@@ -4,6 +4,8 @@ const path=require('node:path');
 const {createHash}=require('node:crypto');
 const {Readable,Transform}=require('node:stream');
 const {pipeline}=require('node:stream/promises');
+const {execFile}=require('node:child_process');
+const {promisify}=require('node:util');
 const API='https://api.github.com/repos/helpmeid/control/releases/latest';
 const REPO='https://github.com/helpmeid/control/releases';
 const LIMIT=512*1024*1024;
@@ -47,7 +49,29 @@ async function downloadAsset(asset,fetch,downloads){
     return finished;
   }catch(error){await fsp.rm(directory,{recursive:true,force:true});throw error}
 }
-function createUpdateChecker({fetch,dialog,shell,version,getWindow,downloads,isBusy}){
+// Windows validates Authenticode trust. Pin the full certificate SHA-256 of
+// the currently installed executable, not an untrusted publisher string.
+async function windowsSigner(file){
+  if(process.platform!=='win32'||!process.env.SystemRoot)return null;
+  const exe=path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
+  const script="$ErrorActionPreference='Stop'; $s=Get-AuthenticodeSignature -LiteralPath $env:CONTROL_VERIFY_FILE; if($s.Status -eq 'Valid' -and $s.SignerCertificate){$h=[Security.Cryptography.SHA256]::Create(); try{[BitConverter]::ToString($h.ComputeHash($s.SignerCertificate.RawData)).Replace('-','')}finally{$h.Dispose()}}";
+  try{
+    const {stdout}=await promisify(execFile)(exe,['-NoProfile','-NonInteractive','-Command',script],{env:{...process.env,CONTROL_VERIFY_FILE:file},windowsHide:true,timeout:30000,maxBuffer:4096});
+    const signer=stdout.trim().toLowerCase();return /^[a-f0-9]{64}$/.test(signer)?signer:null;
+  }catch{return null}
+}
+async function samePublisher(installed,installer,getSigner=windowsSigner){
+  const a=await getSigner(installed);if(typeof a!=='string'||!/^[a-f0-9]{64}$/.test(a))return false;
+  const b=await getSigner(installer);return a===b;
+}
+async function verifyDownloadedFile(file,asset){
+  try{
+    const st=await fsp.stat(file);if(!st.isFile()||st.size!==asset.size)return false;
+    const hash=createHash('sha256');for await(const chunk of fs.createReadStream(file))hash.update(chunk);
+    return hash.digest('hex')===asset.digest;
+  }catch{return false}
+}
+function createUpdateChecker({fetch,dialog,shell,version,getWindow,downloads,isBusy,installedExecutable,applyUpdate,getSigner=windowsSigner}){
   let checking=false,lastOffered='';
   return {async check(manual=false){
     const win=getWindow();
@@ -69,16 +93,26 @@ function createUpdateChecker({fetch,dialog,shell,version,getWindow,downloads,isB
       }
       if(!manual&&lastOffered===asset.version)return;
       lastOffered=asset.version;
-      const choice=await dialog.showMessageBox(win,{type:'info',title:'Control update available',message:'Control '+asset.version+' is available.',detail:'Download the installer and verify its SHA-256 checksum against GitHub. The installer is unsigned; you must review and run it yourself. Do not disable Windows security.',buttons:['Not now','Download update'],defaultId:0,cancelId:0});
+      const choice=await dialog.showMessageBox(win,{type:'info',title:'Control update available',message:'Control '+asset.version+' is available.',detail:'Download and verify the update. Direct installation requires a valid Windows signing certificate matching the installed app. Unsigned releases remain manual; do not disable Windows security.',buttons:['Not now','Download update'],defaultId:0,cancelId:0});
       if(choice.response!==1||win.isDestroyed()||isBusy())return;
       downloading=true;win.setProgressBar(2);
       const file=await downloadAsset(asset,fetch,downloads);
       if(win.isDestroyed()||isBusy())return;
-      const done=await dialog.showMessageBox(win,{type:'info',title:'Update downloaded',message:'Control '+asset.version+' downloaded and checksum verified.',detail:'Close Control before running the installer. Your existing user data is retained by the installer. This checksum does not replace a trusted publisher signature.',buttons:['Close','Show installer'],defaultId:0,cancelId:0});
-      if(done.response===1&&!isBusy())shell.showItemInFolder(file);
+      const signed=installedExecutable&&applyUpdate&&await samePublisher(installedExecutable,file,getSigner);
+      if(win.isDestroyed()||isBusy())return;
+      if(signed){
+        const done=await dialog.showMessageBox(win,{type:'info',title:'Verified Control update',message:'Control '+asset.version+' is ready to install.',detail:'Windows verified the same signing certificate as your installed copy. Control will close, open the verified installer and retain your saved devices. Follow the installer to restart Control.',buttons:['Later','Update & restart'],defaultId:0,cancelId:0});
+        if(done.response!==1||win.isDestroyed()||isBusy())return;
+        if(!await verifyDownloadedFile(file,asset)||!await samePublisher(installedExecutable,file,getSigner))throw Error('Update verification failed immediately before installation.');
+        if(win.isDestroyed()||isBusy())return;
+        await applyUpdate(file);
+      }else{
+        const done=await dialog.showMessageBox(win,{type:'warning',title:'Manual update required',message:'Control '+asset.version+' downloaded and checksum verified.',detail:'A matching trusted Windows publisher signature could not be verified, so Control will not launch this installer. You can review the release and download manually; never bypass Windows protection.',buttons:['Close','Show installer'],defaultId:0,cancelId:0});
+        if(done.response===1&&!isBusy())shell.showItemInFolder(file);
+      }
     }catch(error){
       if((manual||downloading)&&!win.isDestroyed()&&!isBusy())await dialog.showMessageBox(win,{type:'warning',title:'Update unavailable',message:'Could not complete the update check.',detail:String(error.message||error)});
     }finally{if(downloading&&!win.isDestroyed())win.setProgressBar(-1);checking=false}
   }};
 }
-module.exports={newer,releaseAsset,downloadAsset,createUpdateChecker};
+module.exports={newer,releaseAsset,downloadAsset,createUpdateChecker,samePublisher,verifyDownloadedFile};

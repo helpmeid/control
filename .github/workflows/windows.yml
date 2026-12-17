@@ -22,6 +22,17 @@ jobs:
       - run: npm run dist
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+      - name: Verify configured Windows signatures
+        env:
+          SIGNING_CONFIGURED: ${{ secrets.WIN_CSC_LINK != '' }}
+        run: |
+          if ($env:SIGNING_CONFIGURED -ne 'true') { Write-Host 'No signing credentials configured; installer remains manual.'; exit 0 }
+          $installer = Get-ChildItem dist/Control-Setup-*.exe | Select-Object -First 1
+          $setup = Get-AuthenticodeSignature -LiteralPath $installer.FullName
+          $app = Get-AuthenticodeSignature -LiteralPath (Resolve-Path dist/win-unpacked/Control.exe)
+          if ($setup.Status -ne 'Valid' -or $app.Status -ne 'Valid' -or $setup.SignerCertificate.Thumbprint -ne $app.SignerCertificate.Thumbprint) { throw 'Expected valid matching signatures on app and installer.' }
       - uses: actions/upload-artifact@v4
         with:
           name: Control-Windows-Installer
@@ -58,4 +69,4 @@ jobs:
             echo "Version $version already published. Bump package.json for next release."
             exit 0
           fi
-          gh release create "$tag" "$file" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Control $version" --notes "Unsigned Windows x64 installer. Install only after reviewing the release. Control checks GitHub release metadata and verifies the downloaded installer checksum. New versions are published when package.json is bumped." --latest
+          gh release create "$tag" "$file" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Control $version" --notes "Windows x64 installer. If no signing credentials were configured, the installer is unsigned. Install only after reviewing the release. Control checks GitHub release metadata and verifies the downloaded installer checksum. New versions are published when package.json is bumped." --latest
