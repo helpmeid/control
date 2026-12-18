@@ -28,12 +28,13 @@ button:hover:not(:disabled),a.action:hover{background:#354666} button:disabled{o
 #session{border-color:#53689b} #session-message{color:#eef2ff} #remote-fingerprint{padding:12px;background:#0d1320;border-radius:8px;user-select:all}
 #player{margin:12px 0;min-width:0}
 #video-area{position:relative;display:flex;justify-content:center;align-items:center;min-height:0;background:#070a10;border-radius:10px;overflow:hidden}
-#screen{width:auto;max-width:100%;max-height:70vh;object-fit:contain;display:block;pointer-events:none}
+#desktop{width:auto;max-width:100%;max-height:70vh;object-fit:contain;display:block;pointer-events:none;background:#070a10}
+#screen{position:absolute;width:1px;height:1px;left:0;top:0;opacity:0;pointer-events:none}
 #input-surface{position:absolute;inset:0;touch-action:none;outline-offset:-3px;cursor:crosshair}
 #view-tools,#control-tools{margin-top:8px}
 #player:fullscreen{width:100vw;height:100vh;margin:0;padding:0;background:#070a10;display:flex;flex-direction:column}
 #player:fullscreen #video-area{flex:1;min-height:0;border-radius:0}
-#player:fullscreen #screen{width:100%;height:100%;max-width:none;max-height:none}
+#player:fullscreen #desktop{width:100%;height:100%;max-width:none;max-height:none}
 #player:fullscreen #view-tools,#player:fullscreen #control-tools{margin:0;padding:5px 10px;border-top:1px solid var(--line);background:#151d2b;gap:8px}
 #player:fullscreen button{padding:5px 10px;font-size:13px} #latency.good{color:#8ce5b5} #latency.slow{color:#ffbd8c}
 #message{min-height:1.5em;grid-column:1/-1;margin:0}
@@ -68,7 +69,7 @@ a{color:#b3c0ff} .remote-actions{margin-top:16px}
 <h2 id="session-heading">Connection</h2><p id="session-message" aria-live="polite"></p>
 <div id="verification" hidden><label for="remote-fingerprint">Other device fingerprint</label><div class="key" id="remote-fingerprint"></div><p>Check that this fingerprint exactly matches the one displayed on the other device. Both devices must confirm.</p></div>
 <div id="player" hidden>
-<div id="video-area"><video id="screen" autoplay playsinline muted aria-label="Shared screen"></video><div id="input-surface" hidden tabindex="0" role="application" aria-label="Remote keyboard and mouse input"></div></div>
+<div id="video-area"><video id="screen" autoplay playsinline muted disablepictureinpicture disableremoteplayback tabindex="-1" aria-hidden="true"></video><canvas id="desktop" width="960" height="540" role="img" aria-label="Live remote desktop"></canvas><div id="input-surface" hidden tabindex="0" role="application" aria-label="Remote keyboard and mouse input"></div></div>
 <div class="row" id="view-tools" hidden><button id="fullscreen" type="button">Fullscreen</button><span id="latency" class="muted" hidden>Round-trip latency: measuring…</span></div>
 <div class="row" id="control-tools" hidden><button id="control-focus" type="button">Release keyboard and mouse</button><button id="remote-escape" type="button" title="Send Escape to the PC">Esc</button><button id="remote-windows" type="button" title="Send Windows key to the PC">Windows</button><button id="f-shortcuts" type="button" aria-pressed="true">F shortcuts: on</button><span class="muted">Esc releases local input. Use the Esc button to send it remotely. F + 1–9, 0, −, = sends F1–F12.</span></div>
 </div>
@@ -80,7 +81,7 @@ a{color:#b3c0ff} .remote-actions{margin-top:16px}
 </section>
 <p id="message" role="status"></p>
 </main>
-<footer><span id="version">Control · v3.6.0</span><span>Peer-to-peer screen sharing &amp; control</span></footer>
+<footer><span id="version">Control · v3.6.1</span><span>Peer-to-peer screen sharing &amp; control</span></footer>
 <script type="module">
 const $=id=>document.getElementById(id);
 const nativeHost=window.controlHost; const inputTypes=new Set(['move','button','wheel','key','release']);
@@ -160,7 +161,7 @@ function finish(text,notify=true){
   s.capture?.getTracks().forEach(t=>t.stop());
   s.media?.close();
   if(notify&&s.wire.open)setTimeout(()=>s.wire.close(),250);else s.wire.close();
-  $('screen').srcObject=null;$('screen').hidden=true;$('player').hidden=true;$('input-surface').hidden=true;$('session').hidden=true;$('accept').hidden=true;
+  stopDesktop();$('player').hidden=true;$('input-surface').hidden=true;$('session').hidden=true;$('accept').hidden=true;
   report(text);update();
 }
 function transcript(s,local){
@@ -346,7 +347,7 @@ function startPeer(){
     s.phase='receiving';watchMedia(s,media);
     media.on('stream',stream=>{
       if(current!==s)return;
-      clearTimeout(s.timer);$('screen').srcObject=stream;$('screen').hidden=false;$('player').hidden=false;video.play?.().catch(()=>report('Playback did not start. Try Fullscreen to resume.'));describe(s,'Viewing '+s.person.name+'’s screen.','','End session');$('view-tools').hidden=false;if(s.purpose==='control'){
+      clearTimeout(s.timer);if(!startDesktop(stream))return finish('The live desktop display is unavailable in this browser.');$('player').hidden=false;describe(s,'Viewing '+s.person.name+'’s screen.','','End session');$('view-tools').hidden=false;if(s.purpose==='control'){
         s.phase='controlling';$('control-tools').hidden=false;surface.hidden=false;enableInput();
         $('latency').hidden=false;$('latency').textContent='Round-trip latency: measuring…';
         let id=0;const ping=()=>{if(current!==s)return;if(s.ping&&Date.now()-s.ping.time<3000)return;if(s.ping)$('latency').textContent='Round-trip latency: no reply';s.ping={id:++id,time:Date.now()};send(s,{type:'ping',id});};ping();s.pingTimer=setInterval(ping,1000);
@@ -380,7 +381,51 @@ async function setup(){
 let inputEnabled=false,lastMove=0,fHeld=false,fSent=false,fChord=false,fShortcuts=true;
 const chordKeys=new Map(),pressedKeys=new Set(),pointerButtons=new Set();
 const fMap={Digit1:'F1',Digit2:'F2',Digit3:'F3',Digit4:'F4',Digit5:'F5',Digit6:'F6',Digit7:'F7',Digit8:'F8',Digit9:'F9',Digit0:'F10',Minus:'F11',Equal:'F12'};
-const video=$('screen'),player=$('player'),surface=$('input-surface');
+const video=$('screen'),desktop=$('desktop'),player=$('player'),surface=$('input-surface');
+let renderId=null,renderGeneration=0,desktopStream=null,desktopPainted=false;
+function playDesktop(){
+  const stream=desktopStream;
+  if(!stream)return;
+  video.play().catch(()=>{if(desktopStream===stream)report('Live desktop could not start. Click Fullscreen to retry.');});
+}
+function stopDesktop(){
+  renderGeneration++;
+  if(renderId!==null)cancelAnimationFrame(renderId);
+  renderId=null;desktopStream=null;desktopPainted=false;video.srcObject=null;
+  desktop.width=960;desktop.height=540; // Clear the previous desktop frame on disconnect.
+}
+function startDesktop(stream){
+  stopDesktop();
+  const ctx=desktop.getContext('2d',{alpha:false,desynchronized:true});
+  if(!ctx)return false;
+  const generation=renderGeneration;
+  desktopStream=stream;video.srcObject=stream;
+  let lastTime=-1,lastFrames=-1;
+  function render(){
+    if(generation!==renderGeneration||desktopStream!==stream)return;
+    const w=video.videoWidth,h=video.videoHeight;
+    if(video.readyState>=2&&w>0&&h>0){
+      const frames=video.getVideoPlaybackQuality?.().totalVideoFrames??-1;
+      const resized=desktop.width!==w||desktop.height!==h;
+      if(resized){desktop.width=w;desktop.height=h;desktopPainted=false;}
+      if(!desktopPainted||lastTime!==video.currentTime||lastFrames!==frames){
+        try{
+          ctx.drawImage(video,0,0,w,h);
+          lastTime=video.currentTime;lastFrames=frames;desktopPainted=true;
+        }catch(error){
+          // A decoder can briefly lose its frame during a resolution/track change.
+          if(error.name!=='InvalidStateError'){finish('The live desktop renderer failed.');return;}
+        }
+      }
+    }
+    renderId=requestAnimationFrame(render);
+  }
+  playDesktop();
+  renderId=requestAnimationFrame(render);
+  return true;
+}
+video.onpause=()=>{if(desktopStream)playDesktop();};
+
 function isControlling(){return current?.role==='viewer'&&current.phase==='controlling';}
 function emitInput(event){if(inputEnabled&&isControlling())send(current,{type:'input',event});}
 function releaseInput(){
@@ -408,7 +453,7 @@ $('fullscreen').onclick=async()=>{
   try{
     if(document.fullscreenElement===player){releaseInput();await document.exitFullscreen();}
     else{await player.requestFullscreen();enableInput();}
-    video.play?.().catch(()=>{});
+    playDesktop();
   }catch{report('Fullscreen is not available in this browser.')}
 };
 document.addEventListener?.('fullscreenchange',()=>{
@@ -417,9 +462,9 @@ document.addEventListener?.('fullscreenchange',()=>{
   if(!full)releaseInput();
 });
 function position(e){
-  const r=video.getBoundingClientRect();
-  if(!video.videoWidth||!video.videoHeight||!r.width||!r.height)return null;
-  const scale=Math.min(r.width/video.videoWidth,r.height/video.videoHeight),w=video.videoWidth*scale,h=video.videoHeight*scale;
+  const r=desktop.getBoundingClientRect();
+  if(!desktopPainted||!desktopStream||video.readyState<2||desktop.width!==video.videoWidth||desktop.height!==video.videoHeight||!r.width||!r.height)return null;
+  const scale=Math.min(r.width/desktop.width,r.height/desktop.height),w=desktop.width*scale,h=desktop.height*scale;
   const x=(e.clientX-r.left-(r.width-w)/2)/w,y=(e.clientY-r.top-(r.height-h)/2)/h;
   return {x:Math.max(0,Math.min(1,x)),y:Math.max(0,Math.min(1,y)),inside:x>=0&&x<=1&&y>=0&&y<=1};
 }
