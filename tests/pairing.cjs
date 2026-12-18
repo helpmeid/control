@@ -60,17 +60,19 @@ class Element{
 }
 function device(saved=new Map(),host=false){
   const elements=new Map(),element=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id)};
-  const pageEvents={};
+  const pageEvents={},documentEvents={};
+  const doc={getElementById:element,createElement:()=>new Element(),fullscreenElement:null,addEventListener:(name,fn)=>documentEvents[name]=fn,exitFullscreen:async()=>{doc.fullscreenElement=null;documentEvents.fullscreenchange?.()}};
+  element('player').requestFullscreen=async()=>{doc.fullscreenElement=element('player');documentEvents.fullscreenchange?.()};
   let captureCalls=0,starts=0,stops=0,proofs=0,checked=false;const inputs=[];const verifier=createChallengeVerifier();const controlHost=host?{issueChallenge:async m=>{checked=false;return verifier.issue(m)},verifyProof:async p=>{checked=!!verifier.consume(p);if(checked)proofs++;return checked},prepare:async()=>checked,start:async()=>{if(!checked)return false;starts++;return true},stop:()=>{stops++;checked=false;verifier.clear()},input:d=>inputs.push(d),onStop:()=>{}}:undefined;
   const sandbox={window:{isSecureContext:true,Peer,controlHost},crypto,TextEncoder,TextDecoder,Uint8Array,Uint32Array,btoa,atob,
-    document:{getElementById:element,createElement:()=>new Element()},
+    document:doc,
     localStorage:{getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v)},
     navigator:{mediaDevices:{getDisplayMedia:async()=>{captureCalls++;const track={stop(){},addEventListener(){}};return {getTracks:()=>[track],getVideoTracks:()=>[track]}}}},
     setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),clearTimeout,
     setInterval:(fn,ms)=>setInterval(fn,ms).unref(),clearInterval,
     addEventListener:(n,f)=>pageEvents[n]=f,console};
   vm.createContext(sandbox);vm.runInContext(source,sandbox);
-  return {element,saved,inputs,proofs:()=>proofs,starts:()=>starts,stops:()=>stops,close:()=>pageEvents.pagehide(),capture:()=>captureCalls,contacts:()=>JSON.parse(saved.get('control-v2')||'{}').contacts||[]};
+  return {element,doc,saved,inputs,proofs:()=>proofs,starts:()=>starts,stops:()=>stops,close:()=>pageEvents.pagehide(),capture:()=>captureCalls,contacts:()=>JSON.parse(saved.get('control-v2')||'{}').contacts||[]};
 }
 const click=(d,id)=>d.element(id).onclick();
 const pair=(a,name,code)=>{a.element('contact-name').value=name;a.element('contact-code').value=code;a.element('add-contact').onsubmit({preventDefault(){}})};
@@ -124,16 +126,44 @@ const view=d=>d.element('contacts').children[0].children[1].onclick();
   control();await until(()=>b.element('accept').textContent==='Approve control'&&!b.element('accept').hidden);
   await click(b,'accept');await until(()=>!a.element('control-tools').hidden);
   assert.equal(b.starts(),1);assert.equal(b.proofs(),2);
-  a.element('screen').onkeydown({code:'KeyA',preventDefault(){}});
+  a.element('input-surface').onkeydown({code:'KeyA',preventDefault(){}});
   await until(()=>b.inputs.length===1);assert.equal(b.inputs[0].code,'KeyA');
   const ke=code=>({code,preventDefault(){}});
-  a.element('screen').onkeydown(ke('KeyF'));a.element('screen').onkeydown(ke('Digit1'));a.element('screen').onkeyup(ke('Digit1'));a.element('screen').onkeyup(ke('KeyF'));
+  a.element('input-surface').onkeydown(ke('KeyF'));a.element('input-surface').onkeydown(ke('Digit1'));a.element('input-surface').onkeyup(ke('Digit1'));a.element('input-surface').onkeyup(ke('KeyF'));
   await until(()=>b.inputs.length===3);assert.equal(b.inputs[1].code,'F1');assert.equal(b.inputs[1].down,true);assert.equal(b.inputs[2].down,false);
-  a.element('screen').onkeydown(ke('KeyF'));a.element('screen').onkeyup(ke('KeyF'));
+  a.element('input-surface').onkeydown(ke('KeyF'));a.element('input-surface').onkeyup(ke('KeyF'));
   await until(()=>b.inputs.length===5);assert.equal(b.inputs[3].code,'KeyF');
+  click(a,'remote-escape');click(a,'remote-windows');
+  await until(()=>b.inputs.length===9);
+  assert.deepEqual(b.inputs.slice(5,9).map(e=>[e.code,e.down]),[['Escape',true],['Escape',false],['MetaLeft',true],['MetaLeft',false]]);
+  click(a,'f-shortcuts');
+  await until(()=>b.inputs.length===10);
+  const surface=a.element('input-surface');
+  surface.onkeydown(ke('KeyF'));
+  await until(()=>b.inputs.length===11);assert.equal(b.inputs[10].code,'KeyF');assert.equal(b.inputs[10].down,true);
+  surface.onkeyup(ke('KeyF'));
+  await until(()=>b.inputs.length===12);
+  surface.onkeydown(ke('Escape'));await until(()=>b.inputs.length===13);assert.equal(b.inputs[12].type,'release');
+  click(a,'remote-escape');await until(()=>b.inputs.length===15);
+  const video=a.element('screen');
+  video.videoWidth=1920;video.videoHeight=1080;video.getBoundingClientRect=()=>({left:0,top:0,width:960,height:540});
+  const pointer=(buttons)=>({buttons,button:0,clientX:480,clientY:270,preventDefault(){}});
+  surface.onpointerdown(pointer(1));surface.onpointerup(pointer(0));
+  await until(()=>b.inputs.length===17);
+  assert.deepEqual(b.inputs.slice(15,17).map(e=>[e.type,e.button,e.down,e.x,e.y]),[['button',0,true,.5,.5],['button',0,false,.5,.5]]);
+  assert.equal(video.onpointerdown,undefined);
+  assert.equal(video.controls,undefined);
+  await click(a,'fullscreen');
+  assert.equal(a.doc.fullscreenElement,a.element('player'));
+  assert.equal(a.element('fullscreen').textContent,'Exit fullscreen');
+  surface.onpointerdown(pointer(1));surface.onpointerup(pointer(0));
+  await until(()=>b.inputs.length===19);
+  await click(a,'fullscreen');assert.equal(a.doc.fullscreenElement,null);
+  await until(()=>b.inputs.length===20);assert.equal(b.inputs[19].type,'release');
   await until(()=>a.element('latency').textContent.includes(' ms'));
   click(b,'end');await until(()=>a.element('session').hidden);assert.ok(b.stops()>0);
   a.close();b.close();
   console.log('PASS: verified control request, explicit approval, viewer focus and host stop');
   console.log('PASS: five-digit locator, default closed pairing, both fingerprint confirmations, saved identity, explicit capture consent, decline, revocation, pinned-key mismatch.');
 })().catch(e=>{console.error(e);process.exitCode=1});
+

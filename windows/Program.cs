@@ -2,9 +2,28 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows.Forms;
 internal static class Program {
-    [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
-    [DllImport("user32.dll")] static extern void mouse_event(uint flags,uint x,uint y,uint data,UIntPtr extra);
-    [DllImport("user32.dll")] static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
+    [DllImport("user32.dll", SetLastError=true)] static extern uint SendInput(uint count,Input[] inputs,int size);
+    [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code,uint mapType);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Input { public uint Type; public InputData Data; }
+    [StructLayout(LayoutKind.Explicit)]
+    struct InputData {
+        [FieldOffset(0)] public MouseInput Mouse;
+        [FieldOffset(0)] public KeyboardInput Keyboard;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct MouseInput {
+        public int X,Y; public uint Data,Flags,Time; public UIntPtr Extra;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct KeyboardInput {
+        public ushort VirtualKey,Scan; public uint Flags,Time; public UIntPtr Extra;
+    }
+    static bool Submit(Input input) => SendInput(1,new[]{input},Marshal.SizeOf<Input>())==1;
+    static bool SendMouse(uint flags,uint data=0,int x=0,int y=0) => Submit(new Input {
+        Type=0,Data=new InputData { Mouse=new MouseInput { Flags=flags,Data=data,X=x,Y=y } }
+    });
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     static System.Drawing.Rectangle selectedBounds;
     static readonly HashSet<byte> held=new();
@@ -16,41 +35,67 @@ internal static class Program {
         if(code.StartsWith("F")&&int.TryParse(code[1..],out int f)&&f>=1&&f<=12)return (byte)(111+f);
         return code switch {
           "ShiftLeft"=>160,"ShiftRight"=>161,"ControlLeft"=>162,"ControlRight"=>163,"AltLeft"=>164,"AltRight"=>165,
+          "Escape"=>27,"MetaLeft"=>91,"MetaRight"=>92,
           "Enter"=>13,"Backspace"=>8,"Tab"=>9,"Space"=>32,"Delete"=>46,"Insert"=>45,"Home"=>36,"End"=>35,"PageUp"=>33,"PageDown"=>34,
           "ArrowLeft"=>37,"ArrowUp"=>38,"ArrowRight"=>39,"ArrowDown"=>40,
           "Minus"=>189,"Equal"=>187,"BracketLeft"=>219,"BracketRight"=>221,"Backslash"=>220,
           "Semicolon"=>186,"Quote"=>222,"Comma"=>188,"Period"=>190,"Slash"=>191,"Backquote"=>192,_=>0
         };
     }
-    static void SendKey(byte key,bool down) {
-        uint flags=(down?0u:2u)|((key>=33&&key<=46||key==163||key==165)?1u:0u);
-        keybd_event(key,0,flags,UIntPtr.Zero);
+    static bool SendKey(byte key,bool down) {
+        // Standard Windows keyboard input, with a physical scan code for ordinary keys.
+        // Windows may reject synthetic input (e.g. a higher-integrity or protected app).
+        uint scan=MapVirtualKey(key,4);
+        uint flags=down?0u:2u;
+        ushort vk=key,physical=0;
+        if((scan&0xff)!=0&&(scan>>8==0||scan>>8==0xe0)) {
+            vk=0;physical=(ushort)(scan&0xff);flags|=8;
+            if(scan>>8==0xe0)flags|=1;
+        }
+        return Submit(new Input { Type=1,Data=new InputData {
+            Keyboard=new KeyboardInput { VirtualKey=vk,Scan=physical,Flags=flags }
+        }});
     }
     static void Release() {
         foreach(byte key in held)SendKey(key,false);
-        held.Clear();foreach(int b in buttons)mouse_event(upFlags[b],0,0,0,UIntPtr.Zero);buttons.Clear();
+        held.Clear();foreach(int b in buttons)SendMouse(upFlags[b]);buttons.Clear();
     }
     static bool Move(JsonElement e) {
         double x=e.GetProperty("x").GetDouble(),y=e.GetProperty("y").GetDouble();
         if(!double.IsFinite(x)||!double.IsFinite(y)||x<0||x>1||y<0||y>1)return false;
         var bounds=selectedBounds;
-        return SetCursorPos(bounds.X+(int)Math.Round(x*(bounds.Width-1)),bounds.Y+(int)Math.Round(y*(bounds.Height-1)));
+        var desktop=SystemInformation.VirtualScreen;
+        if(desktop.Width<=0||desktop.Height<=0||!desktop.Contains(bounds))return false;
+        int px=bounds.X+(int)Math.Round(x*(bounds.Width-1));
+        int py=bounds.Y+(int)Math.Round(y*(bounds.Height-1));
+        // Absolute mouse movement is normalized over the full virtual desktop,
+        // but the target itself remains bounded to the locally approved monitor.
+        int nx=(int)Math.Clamp(Math.Floor((px-desktop.Left+0.5)*65536.0/desktop.Width),0,65535);
+        int ny=(int)Math.Clamp(Math.Floor((py-desktop.Top+0.5)*65536.0/desktop.Height),0,65535);
+        return SendMouse(0xC001,0,nx,ny);
     }
     static void Handle(JsonElement e) {
         switch(e.GetProperty("type").GetString()) {
             case "move": Move(e);break;
             case "button":
                 int b=e.GetProperty("button").GetInt32();bool down=e.GetProperty("down").GetBoolean();
-                if(b<0||b>2||!Move(e))break;
-                if(down?buttons.Add(b):buttons.Remove(b)) mouse_event(down?downFlags[b]:upFlags[b],0,0,0,UIntPtr.Zero);
+                if(b<0||b>2)break;
+                bool moved=Move(e);
+                if(down) {
+                    if(moved&&!buttons.Contains(b)&&SendMouse(downFlags[b]))buttons.Add(b);
+                } else if(buttons.Contains(b)&&SendMouse(upFlags[b]))buttons.Remove(b);
                 break;
             case "wheel":
                 int d=e.GetProperty("delta").GetInt32();
-                if(d==1||d==-1)mouse_event(0x800,0,0,unchecked((uint)(-120*d)),UIntPtr.Zero);
+                if(d==1||d==-1)SendMouse(0x800,unchecked((uint)(-120*d)));
                 break;
             case "key":
                 byte k=Key(e.GetProperty("code").GetString()??"");bool press=e.GetProperty("down").GetBoolean();
-                if(k!=0&&(press?held.Add(k):held.Remove(k)))SendKey(k,press);break;
+                if(k!=0) {
+                    if(press&&!held.Contains(k)&&SendKey(k,true))held.Add(k);
+                    else if(!press&&held.Contains(k)&&SendKey(k,false))held.Remove(k);
+                }
+                break;
             case "release": Release();break;
         }
     }
@@ -69,3 +114,4 @@ internal static class Program {
         } finally {Release();}
     }
 }
+

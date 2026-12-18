@@ -1,5 +1,5 @@
 // Validate and bound untrusted input before it reaches the local helper.
-const keys=/^(Key[A-Z]|Digit[0-9]|F([1-9]|1[0-2])|Arrow(Up|Down|Left|Right)|Shift(Left|Right)|Control(Left|Right)|Alt(Left|Right)|Enter|Backspace|Tab|Space|Delete|Home|End|PageUp|PageDown|Insert|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Comma|Period|Slash|Backquote)$/;
+const keys=/^(Key[A-Z]|Digit[0-9]|F([1-9]|1[0-2])|Arrow(Up|Down|Left|Right)|Shift(Left|Right)|Control(Left|Right)|Alt(Left|Right)|Escape|Meta(Left|Right)|Enter|Backspace|Tab|Space|Delete|Home|End|PageUp|PageDown|Insert|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Comma|Period|Slash|Backquote)$/;
 function validate(d){
   if(!d||typeof d!=='object')return null;
   const point=()=>Number.isFinite(d.x)&&Number.isFinite(d.y)&&d.x>=0&&d.x<=1&&d.y>=0&&d.y<=1;
@@ -11,3 +11,4 @@ function validate(d){
   return null;
 }
 module.exports={validate};
+
