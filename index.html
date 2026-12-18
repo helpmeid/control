@@ -81,7 +81,7 @@ a{color:#b3c0ff} .remote-actions{margin-top:16px}
 </section>
 <p id="message" role="status"></p>
 </main>
-<footer><span id="version">Control · v3.6.1</span><span>Peer-to-peer screen sharing &amp; control</span></footer>
+<footer><span id="version">Control · v3.7.0</span><span>Peer-to-peer screen sharing &amp; control</span></footer>
 <script type="module">
 const $=id=>document.getElementById(id);
 const nativeHost=window.controlHost; const inputTypes=new Set(['move','button','wheel','key','release']);
@@ -230,7 +230,7 @@ async function handle(s,d){
   }
   if(s.purpose==='control'&&s.role==='sharer'&&s.phase==='sharing'&&s.controlActive&&d.type==='ping'&&Number.isSafeInteger(d.id)){send(s,{type:'pong',id:d.id});return;}
   if(s.purpose==='control'&&s.role==='viewer'&&s.phase==='controlling'&&d.type==='pong'&&s.ping?.id===d.id){
-    const ms=Date.now()-s.ping.time; if(ms>=0){$('latency').textContent='Round-trip latency: '+ms+' ms';$('latency').classList.toggle('good',ms<50);$('latency').classList.toggle('slow',ms>=50);}s.ping=null;return;
+    const ms=Math.round(performance.now()-s.ping.time); if(ms>=0){$('latency').textContent='Round-trip latency: '+ms+' ms';$('latency').classList.toggle('good',ms<50);$('latency').classList.toggle('slow',ms>=50);}s.ping=null;return;
   }
   if(s.purpose==='control'&&s.role==='sharer'&&s.phase==='sharing'&&s.controlActive&&d.type==='input'&&inputTypes.has(d.event?.type)){nativeHost?.input(d.event);return;}
   if(!['view','control'].includes(s.purpose))return;
@@ -271,7 +271,7 @@ $('accept').onclick=async()=>{
   try{
     if(s.purpose==='control'&&nativeHost?.prepare&&!(await nativeHost.prepare()))return finish('Could not prepare control approval.');
     if(current!==s)return;
-    const stream=await navigator.mediaDevices.getDisplayMedia({video:s.purpose==='control'?{width:{ideal:1280,max:1920},height:{ideal:720,max:1080},frameRate:{ideal:60,max:60}}:true,audio:false});
+    const stream=await navigator.mediaDevices.getDisplayMedia({video:s.purpose==='control'?{width:{ideal:1280,max:1280},height:{ideal:720,max:720},frameRate:{ideal:60,max:60}}:true,audio:false});
     if(s.purpose==='control')try{stream.getVideoTracks()[0].contentHint='motion'}catch{}
     if(current!==s){stream.getTracks().forEach(t=>t.stop());return}
     s.capture=stream;
@@ -288,10 +288,23 @@ function tuneSender(media){
   const tune=()=>{
     for(const sender of media?.peerConnection?.getSenders?.()||[]){
       if(sender.track?.kind!=='video')continue;
-      try{const p=sender.getParameters();if(!p.encodings?.length)continue;p.degradationPreference='maintain-framerate';p.encodings[0].maxBitrate=3500000;p.encodings[0].maxFramerate=60;sender.setParameters(p).catch(()=>{});}catch{}
+      try{const p=sender.getParameters();if(!p.encodings?.length)continue;p.degradationPreference='maintain-framerate';p.encodings[0].maxBitrate=2500000;p.encodings[0].maxFramerate=60;sender.setParameters(p).catch(()=>{});}catch{}
     }
   };
-  tune();media?.peerConnection?.addEventListener?.('connectionstatechange',tune);
+  tune();media?.peerConnection?.addEventListener?.('connectionstatechange',tune);media?.peerConnection?.addEventListener?.('signalingstatechange',tune);
+}
+function tuneReceiver(media){
+  const tune=()=>{
+    for(const receiver of media?.peerConnection?.getReceivers?.()||[]){
+      if(receiver.track?.kind!=='video')continue;
+      // Prefer minimal buffering, never assume the browser can actually reach zero.
+      try{if('jitterBufferTarget' in receiver)receiver.jitterBufferTarget=0;}catch{}
+      try{if('playoutDelayHint' in receiver)receiver.playoutDelayHint=0;}catch{}
+    }
+  };
+  tune();
+  media?.peerConnection?.addEventListener?.('track',tune);
+  media?.peerConnection?.addEventListener?.('connectionstatechange',tune);
 }
 function watchMedia(s,media){
   s.media=media;
@@ -350,8 +363,8 @@ function startPeer(){
       clearTimeout(s.timer);if(!startDesktop(stream))return finish('The live desktop display is unavailable in this browser.');$('player').hidden=false;describe(s,'Viewing '+s.person.name+'’s screen.','','End session');$('view-tools').hidden=false;if(s.purpose==='control'){
         s.phase='controlling';$('control-tools').hidden=false;surface.hidden=false;enableInput();
         $('latency').hidden=false;$('latency').textContent='Round-trip latency: measuring…';
-        let id=0;const ping=()=>{if(current!==s)return;if(s.ping&&Date.now()-s.ping.time<3000)return;if(s.ping)$('latency').textContent='Round-trip latency: no reply';s.ping={id:++id,time:Date.now()};send(s,{type:'ping',id});};ping();s.pingTimer=setInterval(ping,1000);
-        for(const receiver of media.peerConnection?.getReceivers?.()||[])try{if(receiver.track?.kind==='video'&&'jitterBufferTarget' in receiver)receiver.jitterBufferTarget=0;}catch{}
+        let id=0;const ping=()=>{if(current!==s)return;if(s.ping&&performance.now()-s.ping.time<3000)return;if(s.ping)$('latency').textContent='Round-trip latency: no reply';s.ping={id:++id,time:performance.now()};send(s,{type:'ping',id});};ping();s.pingTimer=setInterval(ping,1000);
+        tuneReceiver(media);
       }else surface.hidden=true;
     });
     media.answer();
@@ -378,11 +391,11 @@ async function setup(){
   if(!window.Peer)throw Error('Could not load the screen-share library.');
   update();startPeer();refreshTrust();
 }
-let inputEnabled=false,lastMove=0,fHeld=false,fSent=false,fChord=false,fShortcuts=true;
+let inputEnabled=false,lastMove=-Infinity,pendingMove=null,moveTimer=null,fHeld=false,fSent=false,fChord=false,fShortcuts=true;
 const chordKeys=new Map(),pressedKeys=new Set(),pointerButtons=new Set();
 const fMap={Digit1:'F1',Digit2:'F2',Digit3:'F3',Digit4:'F4',Digit5:'F5',Digit6:'F6',Digit7:'F7',Digit8:'F8',Digit9:'F9',Digit0:'F10',Minus:'F11',Equal:'F12'};
 const video=$('screen'),desktop=$('desktop'),player=$('player'),surface=$('input-surface');
-let renderId=null,renderGeneration=0,desktopStream=null,desktopPainted=false;
+let renderId=null,videoFrameId=null,renderGeneration=0,desktopStream=null,desktopPainted=false;
 function playDesktop(){
   const stream=desktopStream;
   if(!stream)return;
@@ -391,7 +404,8 @@ function playDesktop(){
 function stopDesktop(){
   renderGeneration++;
   if(renderId!==null)cancelAnimationFrame(renderId);
-  renderId=null;desktopStream=null;desktopPainted=false;video.srcObject=null;
+  if(videoFrameId!==null)video.cancelVideoFrameCallback?.(videoFrameId);
+  renderId=null;videoFrameId=null;desktopStream=null;desktopPainted=false;video.srcObject=null;
   desktop.width=960;desktop.height=540; // Clear the previous desktop frame on disconnect.
 }
 function startDesktop(stream){
@@ -400,15 +414,17 @@ function startDesktop(stream){
   if(!ctx)return false;
   const generation=renderGeneration;
   desktopStream=stream;video.srcObject=stream;
-  let lastTime=-1,lastFrames=-1;
-  function render(){
-    if(generation!==renderGeneration||desktopStream!==stream)return;
+  let lastTime=-1,lastFrames=-1,lastVideoCallback=-Infinity;
+  const live=()=>generation===renderGeneration&&desktopStream===stream;
+  const hasFrameCallback=typeof video.requestVideoFrameCallback==='function'&&typeof video.cancelVideoFrameCallback==='function';
+  function paint(force=false){
+    if(!live())return;
     const w=video.videoWidth,h=video.videoHeight;
     if(video.readyState>=2&&w>0&&h>0){
       const frames=video.getVideoPlaybackQuality?.().totalVideoFrames??-1;
       const resized=desktop.width!==w||desktop.height!==h;
       if(resized){desktop.width=w;desktop.height=h;desktopPainted=false;}
-      if(!desktopPainted||lastTime!==video.currentTime||lastFrames!==frames){
+      if(force||!desktopPainted||lastTime!==video.currentTime||lastFrames!==frames){
         try{
           ctx.drawImage(video,0,0,w,h);
           lastTime=video.currentTime;lastFrames=frames;desktopPainted=true;
@@ -418,9 +434,21 @@ function startDesktop(stream){
         }
       }
     }
-    renderId=requestAnimationFrame(render);
+  }
+  function onVideoFrame(now){
+    if(!live())return;
+    lastVideoCallback=now;paint(true);
+    if(live())videoFrameId=video.requestVideoFrameCallback(onVideoFrame);
+  }
+  function render(now){
+    if(!live())return;
+    // The hidden decoder may not get compositor callbacks on some browsers.
+    // Keep a lightweight display-refresh fallback rather than freezing the view.
+    if(!hasFrameCallback||now-lastVideoCallback>=35)paint();
+    if(live())renderId=requestAnimationFrame(render);
   }
   playDesktop();
+  if(hasFrameCallback)videoFrameId=video.requestVideoFrameCallback(onVideoFrame);
   renderId=requestAnimationFrame(render);
   return true;
 }
@@ -429,6 +457,7 @@ video.onpause=()=>{if(desktopStream)playDesktop();};
 function isControlling(){return current?.role==='viewer'&&current.phase==='controlling';}
 function emitInput(event){if(inputEnabled&&isControlling())send(current,{type:'input',event});}
 function releaseInput(){
+  cancelMove();lastMove=-Infinity;
   if(inputEnabled)emitInput({type:'release'});
   inputEnabled=false;fHeld=fSent=fChord=false;chordKeys.clear();pressedKeys.clear();pointerButtons.clear();
   $('control-focus').textContent='Enable keyboard and mouse';
@@ -469,28 +498,48 @@ function position(e){
   return {x:Math.max(0,Math.min(1,x)),y:Math.max(0,Math.min(1,y)),inside:x>=0&&x<=1&&y>=0&&y<=1};
 }
 function point(p){return {x:p.x,y:p.y};}
+// Send the latest position at up to 100 Hz, without building a backlog.
+// Key, button and release messages still travel on the reliable session channel.
+const MOVE_INTERVAL=10,MOVE_MAX_AGE=50,MOVE_BACKLOG=512;
+function cancelMove(){if(moveTimer!==null)clearTimeout(moveTimer);moveTimer=null;pendingMove=null;}
+function flushMove(){
+  if(moveTimer!==null)clearTimeout(moveTimer);moveTimer=null;
+  if(!inputEnabled||!isControlling()||!pendingMove){pendingMove=null;return;}
+  const now=performance.now(),wire=current.wire;
+  if(now-pendingMove.time>MOVE_MAX_AGE){pendingMove=null;return;}
+  const wait=MOVE_INTERVAL-(now-lastMove);
+  if(wait>0||(wire.dataChannel?.bufferedAmount||0)>MOVE_BACKLOG||(wire.bufferSize||0)>0){
+    moveTimer=setTimeout(flushMove,Math.max(2,Math.ceil(wait>0?wait:MOVE_INTERVAL)));return;
+  }
+  const p=pendingMove.point;pendingMove=null;lastMove=now;
+  emitInput({type:'move',...p});
+}
 surface.onpointermove=e=>{
   if(!inputEnabled)return;
-  const p=position(e);updateButtons(e,p);
-  if(Date.now()-lastMove<16||!p||(!p.inside&&!pointerButtons.size))return;
-  const channel=current?.wire?.dataChannel;if((channel?.bufferedAmount||0)>2048)return;
-  lastMove=Date.now();emitInput({type:'move',...point(p)});
+  // Coalesced pointer samples: only the final position is useful for remote input.
+  const samples=e.getCoalescedEvents?.(),latest=samples?.length?samples[samples.length-1]:e;
+  const p=position(latest);updateButtons(e,p);
+  if(!p||(!p.inside&&!pointerButtons.size)){cancelMove();return;}
+  pendingMove={point:{x:Math.round(p.x*100000)/100000,y:Math.round(p.y*100000)/100000},time:performance.now()};
+  flushMove();
 };
 function updateButtons(e,p){
   if(!p)return;
   for(const [button,mask] of [[0,1],[1,4],[2,2]]){
     const down=!!(e.buttons&mask),held=pointerButtons.has(button);
     if(down===held)continue;
+    cancelMove();
     if(down){if(!p.inside)continue;pointerButtons.add(button);}else pointerButtons.delete(button);
     emitInput({type:'button',...point(p),button,down});
   }
 }
 surface.onpointerdown=e=>{
   if(!isControlling())return;
+  cancelMove();
   e.preventDefault();enableInput();const p=position(e);if(!p?.inside)return;
   surface.setPointerCapture?.(e.pointerId);updateButtons(e,p);
 };
-surface.onpointerup=e=>{if(inputEnabled){e.preventDefault();const p=position(e);if(p)updateButtons(e,p);else releaseInput();}};
+surface.onpointerup=e=>{if(inputEnabled){cancelMove();e.preventDefault();const p=position(e);if(p)updateButtons(e,p);else releaseInput();}};
 surface.onpointercancel=releaseInput;
 surface.onlostpointercapture=()=>{if(pointerButtons.size)releaseInput();};
 surface.onblur=releaseInput;
