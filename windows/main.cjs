@@ -6,11 +6,11 @@ const {createUpdateChecker,launchUpdateRunner}=require('./updates.cjs');
 const {startupShortcutPath,hasStartupShortcut,setStartupShortcut}=require('./startup.cjs');
 const {createChallengeVerifier,createTrustStore}=require('./trust.cjs');
 const challenges=createChallengeVerifier();
-let trust,verifiedPeer=null,approvedPeer=null,rememberApproved=false;
+let trust,verifiedPeer=null,approvedPeer=null,rememberApproved=false,activePeer=null,pausedUntil=0,pauseTimer;
 let applyingUpdate=false,win,helper,approvedUntil=0,prepareUntil=0,approvedBounds=null,active=false,starting=false,generation=0,lease,rateTime=0,count=0;
 const local=e=>win&&!win.isDestroyed()&&e.sender===win.webContents&&e.senderFrame===win.webContents.mainFrame;
 function stop(notify=true){
-  generation++; challenges.clear();verifiedPeer=null;approvedPeer=null;rememberApproved=false;active=false;approvedUntil=0;prepareUntil=0;approvedBounds=null;clearTimeout(lease);
+  generation++; clearTimeout(pauseTimer);pausedUntil=0;activePeer=null;challenges.clear();verifiedPeer=null;approvedPeer=null;rememberApproved=false;active=false;approvedUntil=0;prepareUntil=0;approvedBounds=null;clearTimeout(lease);
   const child=helper;helper=null;
   if(child){try{child.stdin.end(JSON.stringify({type:'release'})+'\n')}catch{}}
   if(win&&!win.isDestroyed()){
@@ -32,8 +32,8 @@ app.whenReady().then(async()=>{
   // The capture-specific handler below still performs local consent; allow only
   // the trusted app's display permission to reach it (including older Electron's media label).
   ses.setPermissionRequestHandler((requester,permission,callback,details)=>callback(requester===wc&&details.isMainFrame!==false&&(permission==='display-capture'||(permission==='media'&&Array.isArray(details.mediaTypes)&&details.mediaTypes.length===0))));
-  ipcMain.handle('control:challenge',(e,metadata)=>{if(!local(e)||active||starting||applyingUpdate)return null;verifiedPeer=null;return challenges.issue(metadata);});
-  ipcMain.handle('control:verify',(e,message)=>{if(!local(e)||active||starting||applyingUpdate)return false;verifiedPeer=challenges.consume(message);return !!verifiedPeer;});
+  ipcMain.handle('control:challenge',(e,metadata)=>{if(!local(e)||starting||applyingUpdate||(active&&(!pausedUntil||Date.now()>=pausedUntil||metadata?.peerKey!==activePeer?.key||metadata?.peerLocator!==activePeer?.locator)))return null;verifiedPeer=null;return challenges.issue(metadata);});
+  ipcMain.handle('control:verify',(e,message)=>{if(!local(e)||starting||applyingUpdate||(active&&(!pausedUntil||Date.now()>=pausedUntil)))return false;verifiedPeer=challenges.consume(message);return !!verifiedPeer&&(!active||(verifiedPeer.key===activePeer?.key&&verifiedPeer.locator===activePeer?.locator));});
   ipcMain.handle('control:trusted-list',e=>local(e)?trust.list():[]);
   ipcMain.handle('control:revoke',(e,key)=>{if(!local(e)||active||starting)return false;try{trust.revoke(key);if(verifiedPeer?.key===key)stop(false);return true}catch{return false}});
   ipcMain.handle('control:prepare',e=>{if(!local(e)||active||starting||applyingUpdate||!verifiedPeer||Date.now()>=verifiedPeer.expires)return false;prepareUntil=Date.now()+10000;return true});
@@ -47,7 +47,7 @@ app.whenReady().then(async()=>{
       if(!displays.length||nonce!==generation||!win||win.isDestroyed())return callback(null);
       const primary=screen.getPrimaryDisplay().id;
       const labels=displays.map(({display:d},i)=>(control?'Control ':'Share ')+(d.label||'Display '+(i+1))+(d.id===primary?' (primary)':'')+' · '+d.size.width+'×'+d.size.height);
-      const result=await dialog.showMessageBox(win,{type:'warning',title:control?'Allow remote control?':'Share a display?',message:control?'Select a display to share and allow the verified device to use your keyboard and mouse.':'Choose the Windows display to share with the paired device.',detail:control?'Verified device '+person.locator+'\nFingerprint: '+person.fingerprint+'\nStay at this PC. Stop with Ctrl+Shift+F12. Local approval is still required for each session.':'Only approve a request you expect. No audio is captured.',...(control?{checkboxLabel:'Remember this verified device in Windows',checkboxChecked:true}:{}),buttons:['Cancel',...labels],defaultId:0,cancelId:0});
+      const result=await dialog.showMessageBox(win,{type:'warning',title:control?'Allow remote control?':'Share a display?',message:control?'Select a display to share and allow the verified device to use your keyboard and mouse.':'Choose the Windows display to share with the paired device.',detail:control?'Verified device '+person.locator+'\nFingerprint: '+person.fingerprint+'\nStay at this PC. Stop with Ctrl+Shift+F12. A disconnected session may resume for 20 seconds from this verified device. New sessions require local approval.':'Only approve a request you expect. No audio is captured.',...(control?{checkboxLabel:'Remember this verified device in Windows',checkboxChecked:true}:{}),buttons:['Cancel',...labels],defaultId:0,cancelId:0});
       const selected=displays[result.response-1];
       if(!selected||nonce!==generation||!win||win.isDestroyed())return callback(null);
       if(control){
@@ -73,15 +73,27 @@ app.whenReady().then(async()=>{
       child.on('exit',()=>{if(helper===child)stop()});
       await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});
       if(helper!==child||nonce!==generation){child.stdin.end();return false;}
-      active=true;rateTime=0;count=0;
+      active=true;activePeer=person;rateTime=0;count=0;
       if(remember){try{trust.remember(person.key)}catch{win.webContents.send('control:trust-error');}}
       win.webContents.send('control:trust-changed');
       win.setAlwaysOnTop(true);win.setTitle('CONTROL ACTIVE — Ctrl+Shift+F12 to stop');
       lease=setTimeout(()=>stop(),30*60*1000);return true;
     }catch{stop();return false}finally{starting=false}
   });
+  ipcMain.on('control:pause',e=>{
+    if(!local(e)||!active||!helper||pausedUntil)return;
+    pausedUntil=Date.now()+20000;verifiedPeer=null;challenges.clear();
+    try{helper.stdin.write(JSON.stringify({type:'release'})+'\n')}catch{stop();return;}
+    win.setTitle('CONTROL PAUSED — Ctrl+Shift+F12 to stop');
+    pauseTimer=setTimeout(()=>stop(),20000);
+  });
+  ipcMain.handle('control:resume',e=>{
+    if(!local(e)||!active||!helper||!pausedUntil||Date.now()>=pausedUntil||!verifiedPeer||Date.now()>=verifiedPeer.expires||verifiedPeer.key!==activePeer?.key||verifiedPeer.locator!==activePeer?.locator)return false;
+    clearTimeout(pauseTimer);pausedUntil=0;verifiedPeer=null;
+    win.setTitle('CONTROL ACTIVE — Ctrl+Shift+F12 to stop');return true;
+  });
   ipcMain.on('control:input',(e,event)=>{
-    if(!local(e)||!active||!helper)return;
+    if(!local(e)||!active||!helper||pausedUntil)return;
     const data=validate(event);if(!data)return;
     const now=Date.now();if(now-rateTime>=1000){rateTime=now;count=0;}
     if(++count>180||helper.stdin.writableLength>8192){stop();return;}

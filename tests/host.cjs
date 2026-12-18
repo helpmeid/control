@@ -7,3 +7,8 @@ assert.deepEqual(validate({type:'release',extra:'ignored'}),{type:'release'});
 for(const code of ['Escape','MetaLeft','MetaRight'])assert.deepEqual(validate({type:'key',code,down:true}),{type:'key',code,down:true});
 console.log('PASS: native input schema allow-list and bounds');
 
+
+
+assert.deepEqual(validate({type:'relative',dx:20,dy:-10}),{type:'relative',dx:20,dy:-10});
+assert.deepEqual(validate({type:'relative-button',button:0,down:true}),{type:'relative-button',button:0,down:true});
+for(const d of [{type:'relative',dx:8193,dy:0},{type:'relative',dx:1.5,dy:0},{type:'relative',dx:0,dy:Infinity},{type:'relative-button',button:4,down:true}])assert.equal(validate(d),null);

@@ -74,9 +74,27 @@ internal static class Program {
         int ny=(int)Math.Clamp(Math.Floor((py-desktop.Top+0.5)*65536.0/desktop.Height),0,65535);
         return SendMouse(0xC001,0,nx,ny);
     }
+    static bool CursorOnApprovedDisplay() => Screen.AllScreens.Any(s=>s.Bounds==selectedBounds)&&selectedBounds.Contains(Cursor.Position);
+    static void Relative(JsonElement e) {
+        int dx=e.GetProperty("dx").GetInt32(),dy=e.GetProperty("dy").GetInt32();
+        if(dx < -8192 || dx > 8192 || dy < -8192 || dy > 8192 || !CursorOnApprovedDisplay())return;
+        var pos=Cursor.Position;
+        // Relative motion for mouse-look; never deliberately target another monitor.
+        dx=Math.Clamp(dx,selectedBounds.Left-pos.X,selectedBounds.Right-1-pos.X);
+        dy=Math.Clamp(dy,selectedBounds.Top-pos.Y,selectedBounds.Bottom-1-pos.Y);
+        if(dx!=0||dy!=0)SendMouse(1,0,dx,dy);
+    }
     static void Handle(JsonElement e) {
         switch(e.GetProperty("type").GetString()) {
             case "move": Move(e);break;
+            case "relative": Relative(e);break;
+            case "relative-button":
+                int rb=e.GetProperty("button").GetInt32();bool rd=e.GetProperty("down").GetBoolean();
+                if(rb<0||rb>2)break;
+                if(rd) {
+                    if(CursorOnApprovedDisplay()&&!buttons.Contains(rb)&&SendMouse(downFlags[rb]))buttons.Add(rb);
+                } else if(buttons.Contains(rb)&&SendMouse(upFlags[rb]))buttons.Remove(rb);
+                break;
             case "button":
                 int b=e.GetProperty("button").GetInt32();bool down=e.GetProperty("down").GetBoolean();
                 if(b<0||b>2)break;
@@ -114,4 +132,3 @@ internal static class Program {
         } finally {Release();}
     }
 }
-

@@ -71,21 +71,21 @@ a{color:#b3c0ff} .remote-actions{margin-top:16px}
 <div id="player" hidden>
 <div id="video-area"><video id="screen" autoplay playsinline muted disablepictureinpicture disableremoteplayback tabindex="-1" aria-hidden="true"></video><canvas id="desktop" width="960" height="540" role="img" aria-label="Live remote desktop"></canvas><div id="input-surface" hidden tabindex="0" role="application" aria-label="Remote keyboard and mouse input"></div></div>
 <div class="row" id="view-tools" hidden><button id="fullscreen" type="button">Fullscreen</button><span id="latency" class="muted" hidden>Round-trip latency: measuring…</span></div>
-<div class="row" id="control-tools" hidden><button id="control-focus" type="button">Release keyboard and mouse</button><button id="remote-escape" type="button" title="Send Escape to the PC">Esc</button><button id="remote-windows" type="button" title="Send Windows key to the PC">Windows</button><button id="f-shortcuts" type="button" aria-pressed="true">F shortcuts: on</button><span class="muted">Esc releases local input. Use the Esc button to send it remotely. F + 1–9, 0, −, = sends F1–F12.</span></div>
+<div class="row" id="control-tools" hidden><button id="control-focus" type="button">Release keyboard and mouse</button><button id="mouse-lock" type="button" aria-pressed="false">Game mouse: off</button><button id="remote-escape" type="button" title="Send Escape to the PC">Esc</button><button id="remote-windows" type="button" title="Send Windows key to the PC">Windows</button><button id="f-shortcuts" type="button" aria-pressed="true">F shortcuts: on</button><span class="muted">Esc releases local input. Use the Esc button to send it remotely. F + 1–9, 0, −, = sends F1–F12.</span></div>
 </div>
 <div class="row"><button id="accept" class="primary" type="button" hidden>Confirm fingerprint</button><button id="end" type="button">Cancel</button></div>
 </section>
 <section class="wide" aria-labelledby="remote-heading">
 <h2 id="remote-heading">Windows remote control</h2>
-<p id="host-description">Use the native Control Windows host on your PC. Pair both devices, then select Control PC. The PC owner must approve every session locally.</p><div class="row remote-actions" id="download-host"><a class="action primary" href="https://github.com/helpmeid/control/releases/latest" target="_blank" rel="noopener noreferrer">Download Windows host</a><a class="action" href="https://github.com/helpmeid/control#custom-windows-host" target="_blank" rel="noopener noreferrer">Setup instructions</a></div>
+<p id="host-description">Use the native Control Windows host on your PC. Pair both devices, then select Control PC. The PC owner approves new sessions locally.</p><div class="row remote-actions" id="download-host"><a class="action primary" href="https://github.com/helpmeid/control/releases/latest" target="_blank" rel="noopener noreferrer">Download Windows host</a><a class="action" href="https://github.com/helpmeid/control#custom-windows-host" target="_blank" rel="noopener noreferrer">Setup instructions</a></div>
 </section>
 <p id="message" role="status"></p>
 </main>
-<footer><span id="version">Control · v3.7.1</span><span>Peer-to-peer screen sharing &amp; control</span></footer>
+<footer><span id="version">Control · v3.8.0</span><span>Peer-to-peer screen sharing &amp; control</span></footer>
 <script type="module">
 const $=id=>document.getElementById(id);
-const nativeHost=window.controlHost; const inputTypes=new Set(['move','button','wheel','key','release']);
-if(nativeHost){$('host-description').textContent='Windows host ready. Each control request requires local approval. Ctrl+Shift+F12 stops control.';$('download-host').hidden=true;}
+const nativeHost=window.controlHost; const inputTypes=new Set(['move','button','relative','relative-button','wheel','key','release']);
+if(nativeHost){$('host-description').textContent='Windows host ready. New control sessions require local approval. Ctrl+Shift+F12 stops control.';$('download-host').hidden=true;}
 const keyName='control-v2', oldKey='control-v1';
 const codePattern=/^[0-9]{5}$/, keyPattern=/^[A-Za-z0-9_-]{87}$/, sigPattern=/^[A-Za-z0-9_-]{86}$/;
 const noncePattern=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -99,7 +99,47 @@ const fromPeer=id=>id.startsWith('control-v2-')&&codePattern.test(id.slice(11))?
 const read=key=>{try{return JSON.parse(localStorage.getItem(key)||'null')}catch{return null}};
 const report=text=>{$('message').textContent=text};
 let identity,privateKey,contacts=[],peer,ready=false,current,pairUntil=0,reconnectTimer,pairTimer,collisions=0,storageWarning=false;
-let retryDelay=1000,pageClosing=false;
+let retryDelay=1000,pageClosing=false,resumeIntent=null,resumeRetry=null;
+const RESUME_MS=20000,resumeKey='control-refresh-v1';
+function storeResume(s){
+  try{sessionStorage.setItem(resumeKey,JSON.stringify({key:s.person.key,token:s.token}));}catch{}
+}
+function clearResume(){clearTimeout(resumeRetry);resumeIntent=null;try{sessionStorage.removeItem(resumeKey)}catch{}}
+function tryResume(){
+  if(!resumeIntent||pageClosing||current||!ready)return;
+  if(Date.now()>=resumeIntent.until){clearResume();report('Reconnection expired. Start a new control session.');return;}
+  const person=contacts.find(p=>p.key===resumeIntent.key);
+  if(!person){clearResume();return;}
+  report('Reconnecting to the approved PC…');connectTo(person,'control',resumeIntent.token);
+}
+function retryResume(){
+  if(!resumeIntent||pageClosing)return;
+  clearTimeout(resumeRetry);resumeRetry=setTimeout(tryResume,1000);
+}
+function suspendHost(s){
+  if(current!==s||s.phase!=='sharing'||!s.controlActive||!nativeHost?.pause||!nativeHost?.resume)return false;
+  s.phase='suspended';s.transportPaused=true;clearInterval(s.watchdog);
+  nativeHost.input({type:'release'});nativeHost.pause();
+  send(s,{type:'suspended'});
+  s.resumeUntil=Date.now()+RESUME_MS;
+  s.timer=setTimeout(()=>{if(current===s)finish('Reconnection window expired.',false)},RESUME_MS);
+  describe(s,'Control paused. Waiting briefly for the approved Chromebook to reconnect…','','Stop control');
+  return true;
+}
+function monitorControl(s){
+  if(!nativeHost?.pause||!nativeHost?.resume)return;
+  s.lastPing=Date.now()+10000;clearInterval(s.watchdog);
+  s.watchdog=setInterval(()=>{if(current===s&&Date.now()-s.lastPing>4500)suspendHost(s)},1000);
+}
+function transportLost(s,message){
+  if(current!==s||s.phase==='suspended')return;
+  if(suspendHost(s))return;
+  if(s.role==='viewer'&&s.purpose==='control'&&s.phase==='controlling'&&!pageClosing){
+    resumeIntent={key:s.person.key,token:s.token,until:Date.now()+RESUME_MS};
+    finish('Reconnecting to the approved PC…',false,true);return;
+  }
+  finish(message,false,!!s.resumeToken&&s.role==='viewer');
+}
 const online=()=>navigator.onLine!==false;
 let rememberedKeys=new Set();
 async function refreshTrust(){if(!nativeHost?.trustedList)return;try{const records=await nativeHost.trustedList();rememberedKeys=new Set(records.map(r=>r.key));update();}catch{report('Windows trust records could not be read.')}}
@@ -156,15 +196,16 @@ function describe(s,text,action='',end='Cancel',verification=false){
   $('end').textContent=end;$('verification').hidden=!verification;
 }
 function send(s,data){if(current===s&&s.wire.open)s.wire.send(data)}
-function finish(text,notify=true){
+function finish(text,notify=true,retry=false){
   const s=current;if(!s)return;
   if(notify)send(s,{type:'end'});
-  releaseInput();current=null;clearTimeout(s.timer);clearInterval(s.pingTimer);$('control-tools').hidden=true;$('view-tools').hidden=true;$('latency').hidden=true;if(document.fullscreenElement===player)document.exitFullscreen?.().catch(()=>{});if(nativeHost&&s.purpose==='control')nativeHost.stop();
-  s.capture?.getTracks().forEach(t=>t.stop());
-  s.media?.close();
-  if(notify&&s.wire.open)setTimeout(()=>s.wire.close(),250);else s.wire.close();
+  if(s.role==='viewer'&&s.purpose==='control'&&!pageClosing&&!retry)clearResume();
+  releaseInput();current=null;clearTimeout(s.timer);clearInterval(s.pingTimer);clearInterval(s.watchdog);$('control-tools').hidden=true;$('view-tools').hidden=true;$('latency').hidden=true;if(document.fullscreenElement===player)document.exitFullscreen?.().catch(()=>{});if(nativeHost&&s.purpose==='control')nativeHost.stop();
+  // Give the reliable end message a chance to arrive before closing media.
+  const close=()=>{s.capture?.getTracks().forEach(t=>t.stop());s.media?.close();s.wire.close();};
+  if(notify&&s.wire.open)setTimeout(close,250);else close();
   stopDesktop();$('player').hidden=true;$('input-surface').hidden=true;$('session').hidden=true;$('accept').hidden=true;
-  report(text);update();
+  report(text);update();if(retry)retryResume();
 }
 function transcript(s,local){
   const own=[identity.locator,identity.key,s.challenge];
@@ -176,11 +217,12 @@ function transcript(s,local){
   const binding=s.purpose==='control'?(local?[a,b]:[b,a]):[];
   return enc.encode(JSON.stringify(['control-v2',s.purpose,local?own:other,local?other:own,...binding]));
 }
-function makeSession(person,wire,role,purpose){
-  const s={person,wire,role,purpose,challenge:crypto.randomUUID(),phase:'auth',queue:Promise.resolve()};
+function makeSession(person,wire,role,purpose,resumeToken=null,previous=null){
+  const s={person,wire,role,purpose,challenge:crypto.randomUUID(),phase:'auth',queue:Promise.resolve(),resumeToken,previous};
   current=s;closePairWindow();
   $('session').hidden=false;report('');
-  describe(s,'Verifying '+person.name+'…');s.timer=setTimeout(()=>{if(current===s)finish('Connection timed out. Make sure both devices are online.')},90000);
+  describe(s,'Verifying '+person.name+'…');s.timer=setTimeout(()=>{if(current===s)finish('Connection timed out. Make sure both devices are online.')},previous?Math.max(1,previous.resumeUntil-Date.now()):90000);
+  if(previous){s.capture=previous.capture;s.controlActive=true;}
   const hostControl=purpose==='control'&&role==='sharer'&&nativeHost?.issueChallenge;
   s.challengeReady=hostControl?nativeHost.issueChallenge({peerKey:person.key,peerLocator:person.locator,hostKey:identity.key,hostLocator:identity.locator}).then(nonce=>{if(!noncePattern.test(nonce||''))throw Error('Host challenge unavailable');s.challenge=nonce;}):Promise.resolve();
   const hello=async()=>{
@@ -193,13 +235,17 @@ function makeSession(person,wire,role,purpose){
     s.queue=s.queue.then(async()=>{await s.challengeReady;await hello();return handle(s,data)}).catch(()=>{if(current===s)finish('Could not verify the other device.')});
   });
   wire.on('iceStateChanged',()=>checkSessionTransport(s));
-  wire.on('close',()=>{if(current===s)finish('Connection closed. Select your device to reconnect.',false)});
-  wire.on('error',()=>{if(current===s)finish('Connection failed.',false)});
+  wire.on('close',()=>transportLost(s,'Connection closed. Select your device to reconnect.'));
+  wire.on('error',()=>transportLost(s,'Connection failed.'));
   update();return s;
 }
 async function handle(s,d){
   if(current!==s||!d||typeof d!=='object')return;
-  if(d.type==='end')return finish('The other device ended the connection.',false);
+  if(d.type==='suspended'&&s.role==='viewer'&&s.phase==='controlling'&&s.purpose==='control'){
+    resumeIntent={key:s.person.key,token:s.token,until:Date.now()+RESUME_MS};
+    finish('Reconnecting to the approved PC…',false,true);return;
+  }
+  if(d.type==='end')return finish('The other device ended the connection.',false,!!s.resumeToken&&s.role==='viewer'&&s.phase!=='controlling');
   if(d.type==='hello'&&s.phase==='auth'&&!s.remoteKey){
     if(d.purpose!==s.purpose||!keyPattern.test(d.key)||!noncePattern.test(d.challenge)||d.key===identity.key||encode(decode(d.key))!==d.key)throw Error('Bad hello');
     if(s.person.key&&s.person.key!==d.key)throw Error('Fingerprint changed');
@@ -231,7 +277,8 @@ async function handle(s,d){
   if(d.type==='paired'&&s.purpose==='pair'&&s.phase==='pairing'){
     s.remoteApproved=true;completePair(s);return;
   }
-  if(s.purpose==='control'&&s.role==='sharer'&&s.phase==='sharing'&&s.controlActive&&d.type==='ping'&&Number.isSafeInteger(d.id)){send(s,{type:'pong',id:d.id});return;}
+  if(s.purpose==='control'&&s.role==='sharer'&&s.phase==='sharing'&&s.controlActive&&d.type==='ping'&&Number.isSafeInteger(d.id)){s.lastPing=Date.now();send(s,{type:'pong',id:d.id});return;}
+  if(s.purpose==='control'&&s.role==='sharer'&&s.phase==='sharing'&&d.type==='suspend'){suspendHost(s);return;}
   if(s.purpose==='control'&&s.role==='viewer'&&s.phase==='controlling'&&d.type==='pong'&&s.ping?.id===d.id){
     const ms=Math.round(performance.now()-s.ping.time); if(ms>=0){$('latency').textContent='Round-trip latency: '+ms+' ms';$('latency').classList.toggle('good',ms<50);$('latency').classList.toggle('slow',ms>=50);}s.ping=null;return;
   }
@@ -241,14 +288,22 @@ async function handle(s,d){
     s.remoteReady=true;requestScreen(s);return;
   }
   if(d.type==='request'&&s.role==='sharer'&&s.phase==='verified'&&noncePattern.test(d.token)){
-    s.token=d.token;s.phase='approval';
+    s.token=d.token;
+    if(s.previous){
+      if(d.resume!==s.previous.token||Date.now()>=s.previous.resumeUntil||!await nativeHost.resume()){if(current===s)finish('Reconnection not authorized.');return;}
+      if(current!==s)return;
+      s.previous=null;s.phase='sharing';monitorControl(s);
+      watchMedia(s,peer.call(peerId(s.person.locator),s.capture,{metadata:{token:s.token}}));tuneSender(s.media);
+      clearTimeout(s.timer);describe(s,'Your PC is being controlled by '+s.person.name+'.','','Stop control');return;
+    }
+    s.phase='approval';
     describe(s,s.person.name+(s.purpose==='control'?' wants to control your PC.':' wants to view your screen.'),s.purpose==='control'?'Approve control':'Share screen','Decline');return;
   }
 }
 function requestScreen(s){
   if(s.phase!=='verified'||s.role!=='viewer'||!s.remoteReady)return;
   s.phase='requested';s.token=crypto.randomUUID();
-  send(s,{type:'request',token:s.token});
+  send(s,{type:'request',token:s.token,...(s.resumeToken?{resume:s.resumeToken}:{})});
 }
 function completePair(s){
   if(current!==s||!s.localApproved||!s.remoteApproved)return;
@@ -279,10 +334,10 @@ $('accept').onclick=async()=>{
     if(current!==s){stream.getTracks().forEach(t=>t.stop());return}
     s.capture=stream;
     if(s.purpose==='control'){if(!nativeHost||!await nativeHost.start()){stream.getTracks().forEach(t=>t.stop());return finish('Native control approval was not granted.');}if(current!==s){nativeHost.stop();return;}s.controlActive=true;}
-    stream.getVideoTracks()[0].addEventListener('ended',()=>{if(current===s)finish('You stopped sharing.')});
+    stream.getVideoTracks()[0].addEventListener('ended',()=>{if(current?.capture===stream)finish('You stopped sharing.')});
     s.phase='sharing';
     watchMedia(s,peer.call(peerId(s.person.locator),stream,{metadata:{token:s.token}}));
-    if(s.purpose==='control')tuneSender(s.media);
+    if(s.purpose==='control'){tuneSender(s.media);monitorControl(s);}
     clearTimeout(s.timer);describe(s,(s.purpose==='control'?'Your PC is being controlled by ':'Sharing your screen with ')+s.person.name+'.','',s.purpose==='control'?'Stop control':'Stop sharing');
   }catch{if(current===s)finish('Screen sharing canceled or unavailable.')}
 };
@@ -326,14 +381,14 @@ function checkSessionTransport(s){
 function watchMedia(s,media){
   s.media=media;
   media.on('iceStateChanged',()=>checkSessionTransport(s));
-  media.on('close',()=>{if(current===s)finish('Screen sharing ended. Select your device to reconnect.')});
-  media.on('error',()=>{if(current===s)finish('Video connection failed.')});
+  media.on('close',()=>transportLost(s,'Screen sharing ended. Select your device to reconnect.'));
+  media.on('error',()=>transportLost(s,'Video connection failed.'));
 }
-function connectTo(person,view){
+function connectTo(person,view,resumeToken=null){
   if(!ready||current)return;
   const purpose=view==='control'?'control':view?'view':'pair';
-  try{makeSession(person,peer.connect(peerId(person.locator),{reliable:true,serialization:'json',metadata:{purpose}}),'viewer',purpose)}
-  catch{report('Could not start connection.')}
+  try{makeSession(person,peer.connect(peerId(person.locator),{reliable:true,serialization:'json',metadata:{purpose,resume:!!resumeToken}}),'viewer',purpose,resumeToken)}
+  catch{report('Could not start connection.');if(resumeToken)retryResume();}
 }
 $('add-contact').onsubmit=e=>{
   e.preventDefault();
@@ -368,15 +423,18 @@ function recoverOnWake(){
 }
 function startPeer(){
   const p=new window.Peer(peerId(identity.locator),{secure:true});peer=p;
-  p.on('open',()=>{if(peer===p){clearTimeout(reconnectTimer);retryDelay=1000;collisions=0;setReady(true,'Ready')}});
+  p.on('open',()=>{if(peer===p){clearTimeout(reconnectTimer);retryDelay=1000;collisions=0;setReady(true,'Ready');tryResume()}});
   p.on('disconnected',()=>{
     if(peer!==p||pageClosing)return;setReady(false,'Reconnecting…');
     scheduleSignalRetry();
   });
   p.on('error',error=>{
     if(peer!==p)return;
-    if(error.type==='peer-unavailable'){if(current)finish('The other device is offline or unreachable.');return}
-    if(error.type==='unavailable-id'&&!current&&collisions++<5){
+    if(error.type==='peer-unavailable'){if(current)finish('The other device is offline or unreachable.',false,!!current.resumeToken);return}
+    if(error.type==='unavailable-id'&&!current&&resumeIntent&&Date.now()<resumeIntent.until){
+      p.destroy();setReady(false,'Reconnecting…');clearTimeout(reconnectTimer);reconnectTimer=setTimeout(startPeer,1000);return;
+    }
+    if(error.type==='unavailable-id'&&!current&&collisions++<5){clearResume();
       p.destroy();identity.locator=randomCode();save();setReady(false,'Getting new code…');startPeer();return;
     }
     setReady(false,'Disconnected');report('Signaling unavailable. Control will retry automatically.');
@@ -385,7 +443,12 @@ function startPeer(){
   p.on('connection',wire=>{
     const locator=fromPeer(wire.peer),purpose=wire.metadata?.purpose;
     const known=contacts.find(person=>person.locator===locator);
-    const allowed=ready&&!current&&locator&&locator!==identity.locator&&((purpose==='view'&&known)||(purpose==='control'&&nativeHost&&known)||(purpose==='pair'&&!known&&Date.now()<pairUntil));
+    const old=current;
+    if(ready&&wire.metadata?.resume===true&&purpose==='control'&&old?.phase==='suspended'&&known?.key===old.person.key&&locator===old.person.locator&&Date.now()<old.resumeUntil){
+      clearTimeout(old.timer);current=null;old.wire.close();old.media?.close();
+      makeSession(known,wire,'sharer','control',null,old);return;
+    }
+    const allowed=ready&&!current&&wire.metadata?.resume!==true&&locator&&locator!==identity.locator&&((purpose==='view'&&known)||(purpose==='control'&&nativeHost&&known)||(purpose==='pair'&&!known&&Date.now()<pairUntil));
     if(!allowed){
       const reject=()=>{wire.send({type:'end'});setTimeout(()=>wire.close(),250)};
       if(wire.open)reject();else wire.on('open',reject);
@@ -400,7 +463,7 @@ function startPeer(){
     media.on('stream',stream=>{
       if(current!==s)return;
       clearTimeout(s.timer);if(!startDesktop(stream))return finish('The live desktop display is unavailable in this browser.');$('player').hidden=false;describe(s,'Viewing '+s.person.name+'’s screen.','','End session');$('view-tools').hidden=false;if(s.purpose==='control'){
-        s.phase='controlling';$('control-tools').hidden=false;surface.hidden=false;enableInput();
+        s.phase='controlling';s.resumeToken=null;clearResume();storeResume(s);$('control-tools').hidden=false;surface.hidden=false;enableInput();
         $('latency').hidden=false;$('latency').textContent='Round-trip latency: measuring…';
         let id=0;const ping=()=>{if(current!==s)return;if(s.ping&&performance.now()-s.ping.time<3000)return;if(s.ping)$('latency').textContent='Round-trip latency: no reply';s.ping={id:++id,time:performance.now()};send(s,{type:'ping',id});};ping();s.pingTimer=setInterval(ping,1000);
         tuneReceiver(media);
@@ -429,6 +492,10 @@ async function setup(){
   $('my-fingerprint').textContent=await fingerprint(identity.key);
   if(storageWarning)report('Browser storage is unavailable. Device identity will not persist after closing.');
   if(!window.Peer)throw Error('Could not load the screen-share library.');
+  try{
+    const saved=JSON.parse(sessionStorage.getItem(resumeKey)||'null');
+    if(!nativeHost&&saved&&keyPattern.test(saved.key)&&noncePattern.test(saved.token))resumeIntent={...saved,until:Date.now()+RESUME_MS};
+  }catch{}
   update();startPeer();refreshTrust();
 }
 let inputEnabled=false,lastMove=-Infinity,pendingMove=null,moveTimer=null,fHeld=false,fSent=false,fChord=false,fShortcuts=true;
@@ -499,10 +566,23 @@ function emitInput(event){if(inputEnabled&&isControlling())send(current,{type:'i
 function releaseInput(){
   cancelMove();lastMove=-Infinity;
   if(inputEnabled)emitInput({type:'release'});
-  inputEnabled=false;fHeld=fSent=fChord=false;chordKeys.clear();pressedKeys.clear();pointerButtons.clear();
+  inputEnabled=false;if(document.pointerLockElement===surface)document.exitPointerLock?.();fHeld=fSent=fChord=false;chordKeys.clear();pressedKeys.clear();pointerButtons.clear();
   $('control-focus').textContent='Enable keyboard and mouse';
 }
 function enableInput(){if(!isControlling())return;inputEnabled=true;$('control-focus').textContent='Release keyboard and mouse';surface.focus();}
+const locked=()=>document.pointerLockElement===surface;
+function updateLock(){const on=locked();$('mouse-lock').textContent='Game mouse: '+(on?'on':'off');$('mouse-lock').setAttribute('aria-pressed',String(on));}
+$('mouse-lock').onpointerdown=e=>e.preventDefault();
+$('mouse-lock').onclick=async()=>{
+  if(!isControlling())return;
+  if(locked()){releaseInput();return;}
+  enableInput();
+  if(!surface.requestPointerLock){report('Mouse lock is not available in this browser.');return;}
+  try{await surface.requestPointerLock();}catch{report('Mouse lock was blocked. Click Game mouse again.');}
+};
+let wasLocked=false;
+document.addEventListener('pointerlockchange',()=>{const on=locked();if(wasLocked&&!on)releaseInput();else if(on)cancelMove();wasLocked=on;updateLock();});
+document.addEventListener('pointerlockerror',()=>report('Mouse lock was blocked by your browser.'));
 $('control-focus').onclick=()=>{if(inputEnabled)return releaseInput();enableInput();};
 function tapRemote(code){if(!isControlling())return;enableInput();if(pressedKeys.has(code))return;key(code,true);key(code,false);}
 for(const [id,code] of [['remote-escape','Escape'],['remote-windows','MetaLeft']]){
@@ -552,15 +632,21 @@ function flushMove(){
     moveTimer=setTimeout(flushMove,Math.max(2,Math.ceil(wait>0?wait:MOVE_INTERVAL)));return;
   }
   const p=pendingMove.point;pendingMove=null;lastMove=now;
-  emitInput({type:'move',...p});
+  emitInput(p);
 }
 surface.onpointermove=e=>{
   if(!inputEnabled)return;
+  if(locked()){
+    const dx=Math.round(e.movementX||0),dy=Math.round(e.movementY||0);
+    if(!dx&&!dy)return;
+    const previous=pendingMove?.point;
+    pendingMove={point:{type:'relative',dx:Math.max(-8192,Math.min(8192,dx+(previous?.dx||0))),dy:Math.max(-8192,Math.min(8192,dy+(previous?.dy||0)))},time:pendingMove?.time??performance.now()};flushMove();return;
+  }
   // Coalesced pointer samples: only the final position is useful for remote input.
   const samples=e.getCoalescedEvents?.(),latest=samples?.length?samples[samples.length-1]:e;
   const p=position(latest);updateButtons(e,p);
   if(!p||(!p.inside&&!pointerButtons.size)){cancelMove();return;}
-  pendingMove={point:{x:Math.round(p.x*100000)/100000,y:Math.round(p.y*100000)/100000},time:performance.now()};
+  pendingMove={point:{type:'move',x:Math.round(p.x*100000)/100000,y:Math.round(p.y*100000)/100000},time:performance.now()};
   flushMove();
 };
 function updateButtons(e,p){
@@ -570,16 +656,16 @@ function updateButtons(e,p){
     if(down===held)continue;
     cancelMove();
     if(down){if(!p.inside)continue;pointerButtons.add(button);}else pointerButtons.delete(button);
-    emitInput({type:'button',...point(p),button,down});
+    emitInput(locked()?{type:'relative-button',button,down}:{type:'button',...point(p),button,down});
   }
 }
 surface.onpointerdown=e=>{
   if(!isControlling())return;
   cancelMove();
-  e.preventDefault();enableInput();const p=position(e);if(!p?.inside)return;
-  surface.setPointerCapture?.(e.pointerId);updateButtons(e,p);
+  e.preventDefault();enableInput();const p=locked()?{inside:true}:position(e);if(!p?.inside)return;
+  if(!locked())surface.setPointerCapture?.(e.pointerId);updateButtons(e,p);
 };
-surface.onpointerup=e=>{if(inputEnabled){cancelMove();e.preventDefault();const p=position(e);if(p)updateButtons(e,p);else releaseInput();}};
+surface.onpointerup=e=>{if(inputEnabled){cancelMove();e.preventDefault();const p=locked()?{inside:true}:position(e);if(p)updateButtons(e,p);else releaseInput();}};
 surface.onpointercancel=releaseInput;
 surface.onlostpointercapture=()=>{if(pointerButtons.size)releaseInput();};
 surface.onblur=releaseInput;
@@ -611,10 +697,9 @@ addEventListener('online',recoverOnWake);
 addEventListener('offline',()=>{releaseInput();checkSessionTransport(current);if(!ready)scheduleSignalRetry()});
 addEventListener('focus',recoverOnWake);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseInput();else recoverOnWake()});
-addEventListener('pagehide',()=>{pageClosing=true;finish('Connection ended.',false);clearTimeout(reconnectTimer);clearInterval(pairTimer);peer?.destroy()});
+addEventListener('pagehide',()=>{pageClosing=true;if(current?.role==='viewer'&&current.phase==='controlling'){releaseInput();send(current,{type:'suspend'});}finish('Connection ended.',false);clearTimeout(reconnectTimer);clearInterval(pairTimer);peer?.destroy()});
 addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 setup().catch(e=>{setReady(false,'Unavailable');report(e.message)});
 </script>
 </body>
 </html>
-

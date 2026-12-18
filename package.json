@@ -1,6 +1,6 @@
 {
   "name": "control-windows",
-  "version": "3.7.1",
+  "version": "3.8.0",
   "private": true,
   "description": "Attended Control Windows host",
   "main": "windows/main.cjs",
@@ -45,4 +45,3 @@
     "artifactName": "Control-Setup-${version}.${ext}"
   }
 }
-

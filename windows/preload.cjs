@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('controlHost',Object.freeze({
   prepare:()=>ipcRenderer.invoke('control:prepare'),
   start:()=>ipcRenderer.invoke('control:start'),
   input:event=>ipcRenderer.send('control:input',event),
+  pause:()=>ipcRenderer.send('control:pause'),
+  resume:()=>ipcRenderer.invoke('control:resume'),
   stop:()=>ipcRenderer.send('control:stop'),
   onStop:callback=>ipcRenderer.on('control:stopped',()=>callback())
 }));

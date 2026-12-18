@@ -59,7 +59,7 @@ class Element{
   select(){}
   focus(){}
 }
-function device(saved=new Map(),host=false){
+function device(saved=new Map(),host=false,sessionSaved=new Map()){
   const elements=new Map(),element=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id)};
   const pageEvents={},documentEvents={},animationFrames=new Map(),videoFrames=new Map();
   let nextFrame=0,draws=0;
@@ -75,17 +75,20 @@ function device(saved=new Map(),host=false){
   }
   function tickVideoFrame(){const frames=[...videoFrames.values()];videoFrames.clear();frames.forEach(fn=>fn(performance.now(),{}));}
   const doc={getElementById:element,createElement:()=>new Element(),fullscreenElement:null,addEventListener:(name,fn)=>documentEvents[name]=fn,exitFullscreen:async()=>{doc.fullscreenElement=null;documentEvents.fullscreenchange?.()}};
+  doc.pointerLockElement=null;doc.exitPointerLock=()=>{doc.pointerLockElement=null;documentEvents.pointerlockchange?.()};
+  element('input-surface').requestPointerLock=async()=>{doc.pointerLockElement=element('input-surface');documentEvents.pointerlockchange?.()};
   element('player').requestFullscreen=async()=>{doc.fullscreenElement=element('player');documentEvents.fullscreenchange?.()};
-  let captureCalls=0,starts=0,stops=0,proofs=0,checked=false;const inputs=[];const verifier=createChallengeVerifier();const controlHost=host?{issueChallenge:async m=>{checked=false;return verifier.issue(m)},verifyProof:async p=>{checked=!!verifier.consume(p);if(checked)proofs++;return checked},prepare:async()=>checked,start:async()=>{if(!checked)return false;starts++;return true},stop:()=>{stops++;checked=false;verifier.clear()},input:d=>inputs.push(d),onStop:()=>{}}:undefined;
+  let captureCalls=0,starts=0,stops=0,proofs=0,pauses=0,resumes=0,checked=false;const inputs=[];const verifier=createChallengeVerifier();const controlHost=host?{issueChallenge:async m=>{checked=false;return verifier.issue(m)},verifyProof:async p=>{checked=!!verifier.consume(p);if(checked)proofs++;return checked},prepare:async()=>checked,start:async()=>{if(!checked)return false;starts++;return true},pause:()=>{pauses++;checked=false;},resume:async()=>{if(!checked)return false;resumes++;return true;},stop:()=>{stops++;checked=false;verifier.clear()},input:d=>inputs.push(d),onStop:()=>{}}:undefined;
   const sandbox={window:{isSecureContext:true,Peer,controlHost},crypto,TextEncoder,TextDecoder,Uint8Array,Uint32Array,btoa,atob,
     document:doc,performance,requestAnimationFrame:fn=>{animationFrames.set(++nextFrame,fn);return nextFrame;},cancelAnimationFrame:id=>animationFrames.delete(id),
+    sessionStorage:{getItem:k=>sessionSaved.get(k)??null,setItem:(k,v)=>sessionSaved.set(k,v),removeItem:k=>sessionSaved.delete(k)},
     localStorage:{getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v)},
     navigator:{mediaDevices:{getDisplayMedia:async()=>{captureCalls++;const track={stop(){},addEventListener(){}};return {getTracks:()=>[track],getVideoTracks:()=>[track]}}}},
     setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),clearTimeout,
     setInterval:(fn,ms)=>setInterval(fn,ms).unref(),clearInterval,
     addEventListener:(n,f)=>pageEvents[n]=f,console};
   vm.createContext(sandbox);vm.runInContext(source,sandbox);
-  return {element,doc,saved,inputs,pageEvents,signalPeer:()=>peers.get('control-v2-'+element('my-code').value),wire:()=>peers.get('control-v2-'+element('my-code').value)?.lastWire,tickFrame,tickVideoFrame,enableVideoCallbacks,draws:()=>draws,pendingFrames:()=>animationFrames.size,pendingVideoFrames:()=>videoFrames.size,proofs:()=>proofs,starts:()=>starts,stops:()=>stops,close:()=>pageEvents.pagehide(),capture:()=>captureCalls,contacts:()=>JSON.parse(saved.get('control-v2')||'{}').contacts||[]};
+  return {element,doc,saved,sessionSaved,pauses:()=>pauses,resumes:()=>resumes,inputs,pageEvents,signalPeer:()=>peers.get('control-v2-'+element('my-code').value),wire:()=>peers.get('control-v2-'+element('my-code').value)?.lastWire,tickFrame,tickVideoFrame,enableVideoCallbacks,draws:()=>draws,pendingFrames:()=>animationFrames.size,pendingVideoFrames:()=>videoFrames.size,proofs:()=>proofs,starts:()=>starts,stops:()=>stops,close:()=>pageEvents.pagehide(),capture:()=>captureCalls,contacts:()=>JSON.parse(saved.get('control-v2')||'{}').contacts||[]};
 }
 const click=(d,id)=>d.element(id).onclick();
 const pair=(a,name,code)=>{a.element('contact-name').value=name;a.element('contact-code').value=code;a.element('add-contact').onsubmit({preventDefault(){}})};
@@ -208,9 +211,27 @@ const view=d=>d.element('contacts').children[0].children[1].onclick();
   w.peerConnection.iceConnectionState='connected';w.emit('iceStateChanged');
   assert.match(a.element('session-message').textContent,/Viewing/);assert.equal(b.starts(),1);assert.equal(b.proofs(),2);
   click(a,'remote-escape');await until(()=>b.inputs.length===pausedCount+2);
-  click(b,'end');await until(()=>a.element('session').hidden);assert.ok(b.stops()>0);assert.equal(a.pendingFrames(),0);assert.equal(a.pendingVideoFrames(),0);assert.equal(a.element('screen').srcObject,null);assert.equal(a.element('desktop').width,960);
+  // Pointer lock sends deltas and buttons without teleporting the cursor.
+  await click(a,'mouse-lock');assert.equal(a.doc.pointerLockElement,surface);
+  let lockedCount=b.inputs.length;
+  surface.onpointermove({movementX:11,movementY:-7});
+  await until(()=>b.inputs.length===lockedCount+1);
+  assert.deepEqual(b.inputs.at(-1),{type:'relative',dx:11,dy:-7});
+  surface.onpointerdown(pointer(1));surface.onpointerup(pointer(0));
+  await until(()=>b.inputs.length===lockedCount+3);
+  assert.deepEqual(b.inputs.slice(-2),[{type:'relative-button',button:0,down:true},{type:'relative-button',button:0,down:false}]);
+  a.doc.exitPointerLock();await until(()=>b.inputs.at(-1).type==='release');
+  assert.equal(a.element('mouse-lock').textContent,'Game mouse: off');
+  // Reload in the same tab using the real persisted identity + sessionStorage.
+  const old=a;const beforeCapture=b.capture(),beforeStops=b.stops();
+  old.close();await until(()=>b.pauses()===1);
+  a=device(old.saved,false,old.sessionSaved);
+  await until(()=>!a.element('control-tools').hidden&&a.element('screen').srcObject?.mock);
+  assert.equal(b.starts(),1);assert.equal(b.capture(),beforeCapture);assert.equal(b.resumes(),1);assert.equal(b.proofs(),3);assert.equal(b.stops(),beforeStops);
+  a.element('input-surface').onkeydown(ke('KeyB'));await until(()=>b.inputs.at(-1)?.code==='KeyB');
+  click(b,'end');await until(()=>a.element('session').hidden);assert.equal(a.sessionSaved.size,0);assert.ok(b.stops()>0);assert.equal(a.pendingFrames(),0);assert.equal(a.pendingVideoFrames(),0);assert.equal(a.element('screen').srcObject,null);assert.equal(a.element('desktop').width,960);
   a.close();b.close();
   console.log('PASS: verified control request, explicit approval, viewer focus and host stop');
+  console.log('PASS: same-tab refresh resumes the approved capture, mouse lock sends relative movement and buttons, explicit stop clears resume state');
   console.log('PASS: five-digit locator, default closed pairing, both fingerprint confirmations, saved identity, explicit capture consent, decline, revocation, pinned-key mismatch.');
 })().catch(e=>{console.error(e);process.exitCode=1});
-

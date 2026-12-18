@@ -6,9 +6,10 @@ function validate(d){
   if(d.type==='release')return {type:'release'};
   if(d.type==='move'&&point())return {type:'move',x:d.x,y:d.y};
   if(d.type==='button'&&point()&&[0,1,2].includes(d.button)&&typeof d.down==='boolean')return {type:'button',x:d.x,y:d.y,button:d.button,down:d.down};
+  if(d.type==='relative'&&Number.isInteger(d.dx)&&Number.isInteger(d.dy)&&Math.abs(d.dx)<=8192&&Math.abs(d.dy)<=8192)return {type:'relative',dx:d.dx,dy:d.dy};
+  if(d.type==='relative-button'&&[0,1,2].includes(d.button)&&typeof d.down==='boolean')return {type:'relative-button',button:d.button,down:d.down};
   if(d.type==='wheel'&&[-1,1].includes(d.delta))return {type:'wheel',delta:d.delta};
   if(d.type==='key'&&typeof d.code==='string'&&keys.test(d.code)&&typeof d.down==='boolean')return {type:'key',code:d.code,down:d.down};
   return null;
 }
 module.exports={validate};
-
