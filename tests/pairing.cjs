@@ -48,6 +48,7 @@ class Peer extends Events{
     const outbound=new Media(target,options.metadata),inbound=new Media(this.id,options.metadata);
     outbound.other=inbound;inbound.other=outbound;later(()=>peers.get(target).emit('call',inbound));return outbound;
   }
+  reconnect(){this.reconnectCalls=(this.reconnectCalls||0)+1;this.disconnected=false;this.emit('open')}
   destroy(){this.destroyed=true;if(peers.get(this.id)===this)peers.delete(this.id)}
 }
 class Element{
@@ -84,7 +85,7 @@ function device(saved=new Map(),host=false){
     setInterval:(fn,ms)=>setInterval(fn,ms).unref(),clearInterval,
     addEventListener:(n,f)=>pageEvents[n]=f,console};
   vm.createContext(sandbox);vm.runInContext(source,sandbox);
-  return {element,doc,saved,inputs,wire:()=>peers.get('control-v2-'+element('my-code').value)?.lastWire,tickFrame,tickVideoFrame,enableVideoCallbacks,draws:()=>draws,pendingFrames:()=>animationFrames.size,pendingVideoFrames:()=>videoFrames.size,proofs:()=>proofs,starts:()=>starts,stops:()=>stops,close:()=>pageEvents.pagehide(),capture:()=>captureCalls,contacts:()=>JSON.parse(saved.get('control-v2')||'{}').contacts||[]};
+  return {element,doc,saved,inputs,pageEvents,signalPeer:()=>peers.get('control-v2-'+element('my-code').value),wire:()=>peers.get('control-v2-'+element('my-code').value)?.lastWire,tickFrame,tickVideoFrame,enableVideoCallbacks,draws:()=>draws,pendingFrames:()=>animationFrames.size,pendingVideoFrames:()=>videoFrames.size,proofs:()=>proofs,starts:()=>starts,stops:()=>stops,close:()=>pageEvents.pagehide(),capture:()=>captureCalls,contacts:()=>JSON.parse(saved.get('control-v2')||'{}').contacts||[]};
 }
 const click=(d,id)=>d.element(id).onclick();
 const pair=(a,name,code)=>{a.element('contact-name').value=name;a.element('contact-code').value=code;a.element('add-contact').onsubmit({preventDefault(){}})};
@@ -197,6 +198,16 @@ const view=d=>d.element('contacts').children[0].children[1].onclick();
   surface.onpointermove(move(500));surface.onblur();
   await until(()=>b.inputs.length>count);
   await sleep(65);assert.equal(b.inputs.at(-1).type,'release');
+  // Simulate the viewer losing connectivity during Chromebook sleep.
+  const w=a.wire();w.peerConnection.iceConnectionState='disconnected';w.emit('iceStateChanged');
+  assert.match(a.element('session-message').textContent,/Waiting for the network/);
+  assert.equal(a.element('session').hidden,false);assert.equal(b.starts(),1);
+  const pausedCount=b.inputs.length;click(a,'remote-escape');await sleep(30);assert.equal(b.inputs.length,pausedCount);
+  const signaling=a.signalPeer();signaling.disconnected=true;signaling.emit('disconnected');
+  a.pageEvents.online();await until(()=>a.element('signal').textContent==='Ready');assert.equal(signaling.reconnectCalls,1);
+  w.peerConnection.iceConnectionState='connected';w.emit('iceStateChanged');
+  assert.match(a.element('session-message').textContent,/Viewing/);assert.equal(b.starts(),1);assert.equal(b.proofs(),2);
+  click(a,'remote-escape');await until(()=>b.inputs.length===pausedCount+2);
   click(b,'end');await until(()=>a.element('session').hidden);assert.ok(b.stops()>0);assert.equal(a.pendingFrames(),0);assert.equal(a.pendingVideoFrames(),0);assert.equal(a.element('screen').srcObject,null);assert.equal(a.element('desktop').width,960);
   a.close();b.close();
   console.log('PASS: verified control request, explicit approval, viewer focus and host stop');

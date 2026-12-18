@@ -81,7 +81,7 @@ a{color:#b3c0ff} .remote-actions{margin-top:16px}
 </section>
 <p id="message" role="status"></p>
 </main>
-<footer><span id="version">Control · v3.7.0</span><span>Peer-to-peer screen sharing &amp; control</span></footer>
+<footer><span id="version">Control · v3.7.1</span><span>Peer-to-peer screen sharing &amp; control</span></footer>
 <script type="module">
 const $=id=>document.getElementById(id);
 const nativeHost=window.controlHost; const inputTypes=new Set(['move','button','wheel','key','release']);
@@ -99,6 +99,8 @@ const fromPeer=id=>id.startsWith('control-v2-')&&codePattern.test(id.slice(11))?
 const read=key=>{try{return JSON.parse(localStorage.getItem(key)||'null')}catch{return null}};
 const report=text=>{$('message').textContent=text};
 let identity,privateKey,contacts=[],peer,ready=false,current,pairUntil=0,reconnectTimer,pairTimer,collisions=0,storageWarning=false;
+let retryDelay=1000,pageClosing=false;
+const online=()=>navigator.onLine!==false;
 let rememberedKeys=new Set();
 async function refreshTrust(){if(!nativeHost?.trustedList)return;try{const records=await nativeHost.trustedList();rememberedKeys=new Set(records.map(r=>r.key));update();}catch{report('Windows trust records could not be read.')}}
 function randomCode(){
@@ -190,7 +192,8 @@ function makeSession(person,wire,role,purpose){
   wire.on('data',data=>{
     s.queue=s.queue.then(async()=>{await s.challengeReady;await hello();return handle(s,data)}).catch(()=>{if(current===s)finish('Could not verify the other device.')});
   });
-  wire.on('close',()=>{if(current===s)finish('Connection closed.',false)});
+  wire.on('iceStateChanged',()=>checkSessionTransport(s));
+  wire.on('close',()=>{if(current===s)finish('Connection closed. Select your device to reconnect.',false)});
   wire.on('error',()=>{if(current===s)finish('Connection failed.',false)});
   update();return s;
 }
@@ -232,7 +235,7 @@ async function handle(s,d){
   if(s.purpose==='control'&&s.role==='viewer'&&s.phase==='controlling'&&d.type==='pong'&&s.ping?.id===d.id){
     const ms=Math.round(performance.now()-s.ping.time); if(ms>=0){$('latency').textContent='Round-trip latency: '+ms+' ms';$('latency').classList.toggle('good',ms<50);$('latency').classList.toggle('slow',ms>=50);}s.ping=null;return;
   }
-  if(s.purpose==='control'&&s.role==='sharer'&&s.phase==='sharing'&&s.controlActive&&d.type==='input'&&inputTypes.has(d.event?.type)){nativeHost?.input(d.event);return;}
+  if(s.purpose==='control'&&s.role==='sharer'&&s.phase==='sharing'&&s.controlActive&&!s.transportPaused&&d.type==='input'&&inputTypes.has(d.event?.type)){nativeHost?.input(d.event);return;}
   if(!['view','control'].includes(s.purpose))return;
   if(d.type==='ready'&&s.role==='viewer'){
     s.remoteReady=true;requestScreen(s);return;
@@ -306,9 +309,24 @@ function tuneReceiver(media){
   media?.peerConnection?.addEventListener?.('track',tune);
   media?.peerConnection?.addEventListener?.('connectionstatechange',tune);
 }
+function checkSessionTransport(s){
+  if(!s||current!==s||!['sharing','controlling','viewing'].includes(s.phase))return;
+  const states=[s.wire,s.media].map(c=>c?.peerConnection?.iceConnectionState);
+  const paused=!online()||states.some(state=>['disconnected','checking','failed','closed'].includes(state));
+  if(paused&&!s.transportPaused){
+    releaseInput();if(s.role==='sharer'&&s.controlActive)nativeHost?.input({type:'release'});
+    s.transportPaused=true;
+    describe(s,'Connection interrupted. Waiting for the network to recover…','','End session');
+  }else if(!paused&&s.transportPaused){
+    s.transportPaused=false;
+    describe(s,s.role==='viewer'?'Viewing '+s.person.name+'’s screen.':(s.purpose==='control'?'Your PC is being controlled by ':'Sharing your screen with ')+s.person.name+'.','',s.role==='viewer'?'End session':s.purpose==='control'?'Stop control':'Stop sharing');
+    if(s.role==='viewer')playDesktop();
+  }
+}
 function watchMedia(s,media){
   s.media=media;
-  media.on('close',()=>{if(current===s)finish('Screen sharing ended.')});
+  media.on('iceStateChanged',()=>checkSessionTransport(s));
+  media.on('close',()=>{if(current===s)finish('Screen sharing ended. Select your device to reconnect.')});
   media.on('error',()=>{if(current===s)finish('Video connection failed.')});
 }
 function connectTo(person,view){
@@ -328,12 +346,32 @@ $('copy').onclick=async()=>{
   try{await navigator.clipboard.writeText(identity.locator);report('Connection code copied.')}
   catch{$('my-code').select();report('Press Ctrl+C to copy.')}
 };
+function scheduleSignalRetry(immediate=false){
+  if(pageClosing||!peer||ready)return;
+  clearTimeout(reconnectTimer);
+  if(!online()){setReady(false,'Offline — waiting for network');return;}
+  const p=peer;
+  setReady(false,'Reconnecting…');
+  reconnectTimer=setTimeout(()=>{
+    if(pageClosing||peer!==p||ready||!online())return;
+    retryDelay=Math.min(retryDelay*2,30000);
+    try{if(p.destroyed){startPeer();return;}if(p.disconnected)p.reconnect();}catch{}
+    scheduleSignalRetry();
+  },immediate?0:retryDelay);
+}
+function recoverOnWake(){
+  if(pageClosing)return;
+  checkSessionTransport(current);
+  if(online()&&current?.role==='viewer')playDesktop();
+  if(peer&&(peer.disconnected||peer.destroyed)&&ready)setReady(false,'Reconnecting…');
+  if(peer&&!ready)scheduleSignalRetry(true);
+}
 function startPeer(){
   const p=new window.Peer(peerId(identity.locator),{secure:true});peer=p;
-  p.on('open',()=>{if(peer===p){collisions=0;setReady(true,'Ready')}});
+  p.on('open',()=>{if(peer===p){clearTimeout(reconnectTimer);retryDelay=1000;collisions=0;setReady(true,'Ready')}});
   p.on('disconnected',()=>{
-    if(peer!==p)return;setReady(false,'Reconnecting…');
-    clearTimeout(reconnectTimer);reconnectTimer=setTimeout(()=>{if(peer===p&&p.disconnected&&!p.destroyed)p.reconnect()},3000);
+    if(peer!==p||pageClosing)return;setReady(false,'Reconnecting…');
+    scheduleSignalRetry();
   });
   p.on('error',error=>{
     if(peer!==p)return;
@@ -341,7 +379,8 @@ function startPeer(){
     if(error.type==='unavailable-id'&&!current&&collisions++<5){
       p.destroy();identity.locator=randomCode();save();setReady(false,'Getting new code…');startPeer();return;
     }
-    setReady(false,'Disconnected');report('Could not connect to the signaling service. Reopen Control to retry.');
+    setReady(false,'Disconnected');report('Signaling unavailable. Control will retry automatically.');
+    if(error.type!=='unavailable-id')scheduleSignalRetry();
   });
   p.on('connection',wire=>{
     const locator=fromPeer(wire.peer),purpose=wire.metadata?.purpose;
@@ -365,7 +404,8 @@ function startPeer(){
         $('latency').hidden=false;$('latency').textContent='Round-trip latency: measuring…';
         let id=0;const ping=()=>{if(current!==s)return;if(s.ping&&performance.now()-s.ping.time<3000)return;if(s.ping)$('latency').textContent='Round-trip latency: no reply';s.ping={id:++id,time:performance.now()};send(s,{type:'ping',id});};ping();s.pingTimer=setInterval(ping,1000);
         tuneReceiver(media);
-      }else surface.hidden=true;
+      }else {s.phase='viewing';surface.hidden=true;}
+      checkSessionTransport(s);
     });
     media.answer();
   });
@@ -454,7 +494,7 @@ function startDesktop(stream){
 }
 video.onpause=()=>{if(desktopStream)playDesktop();};
 
-function isControlling(){return current?.role==='viewer'&&current.phase==='controlling';}
+function isControlling(){return current?.role==='viewer'&&current.phase==='controlling'&&!current.transportPaused;}
 function emitInput(event){if(inputEnabled&&isControlling())send(current,{type:'input',event});}
 function releaseInput(){
   cancelMove();lastMove=-Infinity;
@@ -567,7 +607,11 @@ surface.onkeyup=e=>{
 };
 if(nativeHost){nativeHost.onStop(()=>finish('Local PC owner stopped control.'));nativeHost.onTrustChanged?.(refreshTrust);nativeHost.onTrustError?.(()=>report('Device verified for this session, but Windows could not save its authorization.'));}
 addEventListener('blur',releaseInput);
-addEventListener('pagehide',()=>{finish('Connection ended.',false);clearTimeout(reconnectTimer);clearInterval(pairTimer);peer?.destroy()});
+addEventListener('online',recoverOnWake);
+addEventListener('offline',()=>{releaseInput();checkSessionTransport(current);if(!ready)scheduleSignalRetry()});
+addEventListener('focus',recoverOnWake);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseInput();else recoverOnWake()});
+addEventListener('pagehide',()=>{pageClosing=true;finish('Connection ended.',false);clearTimeout(reconnectTimer);clearInterval(pairTimer);peer?.destroy()});
 addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 setup().catch(e=>{setReady(false,'Unavailable');report(e.message)});
 </script>
