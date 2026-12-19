@@ -102,7 +102,7 @@ a{color:#b3c0ff} .remote-actions{margin-top:16px}
 </section>
 <p id="message" role="status"></p><button id="resume-here" type="button" hidden>Resume in this tab</button>
 </main>
-<footer><span id="version">Control · v3.11.0</span><span>Peer-to-peer screen sharing &amp; control</span></footer>
+<footer><span id="version">Control · v3.11.1</span><span>Peer-to-peer screen sharing &amp; control</span></footer>
 <script type="module">
 const $=id=>document.getElementById(id);
 const nativeHost=window.controlHost; const inputTypes=new Set(['move','button','relative','relative-button','wheel','key','release']);
@@ -241,9 +241,28 @@ function describe(s,text,action='',end='Cancel',verification=false){
   $('lease-limit-option').hidden=!(nativeHost&&s.role==='sharer'&&s.purpose==='control'&&s.phase==='approval');updateLeaseUI();
 }
 function send(s,data){if(current===s&&s.wire.open)s.wire.send(data)}
-function finish(text,notify=true,retry=false){
+// Use fixed reason codes, not remote-provided text or HTML, so a rejection
+// cannot present arbitrary instructions. Older peers continue to understand end.
+const END_MESSAGES=Object.freeze({
+  'not-paired':'This device is not paired on the other device. Open Control on both devices and pair them again.',
+  'locator-conflict':'This connection code belongs to a different saved device. Check the fingerprints and pair again if needed.',
+  'host-required':'The other device must open the installed Windows Control app, not a browser tab.',
+  'busy':'The PC already has a request or session open. End it on the PC before starting a new one.',
+  'paused':'The PC has a paused control session. Resume it from the original viewer, or stop it on the PC and approve a new session.',
+  'resume-wait':'Waiting for the previous connection to pause. Reconnecting…',
+  'resume-unavailable':'The previously approved session is no longer available. Select Control PC and approve a new session on the PC.',
+  'pairing-closed':'Pairing is not open on the other device. Select Allow pairing there first.',
+  'verification':'Could not verify the paired device. Check both fingerprints and pair again if necessary.',
+  'host-not-ready':'Windows could not begin verification. Check that the previous session is stopped and Control is ready on the PC.',
+  'declined':'The other device declined the request.',
+  'approval-failed':'The Windows approval could not start. Open the Windows app and approve a new request.',
+  'capture-denied':'The PC canceled screen sharing or capture was unavailable.',
+  'host-stopped':'Control was stopped on the PC.',
+  'timeout':'The other device timed out before the connection could start.',
+});
+function finish(text,notify=true,retry=false,reason='ended'){
   const s=current;if(!s)return;
-  if(notify)send(s,{type:'end'});
+  if(notify)send(s,{type:'end',reason});
   if(s.role==='viewer'&&s.purpose==='control'&&!pageClosing&&!retry)clearResume();
   const keepViewer=retry&&(document.fullscreenElement===player||isPopout)&&s.role==='viewer';
   releaseInput();current=null;clearTimeout(s.timer);clearInterval(s.pingTimer);clearInterval(s.watchdog);$('control-tools').hidden=true;$('view-tools').hidden=true;$('latency').hidden=true;showTools(false);
@@ -269,7 +288,7 @@ function makeSession(person,wire,role,purpose,resumeToken=null,previous=null){
   const s={person,wire,role,purpose,challenge:crypto.randomUUID(),phase:'auth',queue:Promise.resolve(),resumeToken,previous};
   current=s;closePairWindow();
   $('session').hidden=false;report('');
-  describe(s,'Verifying '+person.name+'…');s.timer=setTimeout(()=>{if(current===s)finish('Connection timed out. Make sure both devices are online.',!resumeToken,!!resumeToken)},previous?Math.max(1,previous.resumeUntil-Date.now()):resumeToken?10000:90000);
+  describe(s,'Verifying '+person.name+'…');s.timer=setTimeout(()=>{if(current===s)finish('Connection timed out. Make sure both devices are online.',!resumeToken,!!resumeToken,'timeout')},previous?Math.max(1,previous.resumeUntil-Date.now()):resumeToken?10000:90000);
   if(previous){s.capture=previous.capture;s.controlActive=true;s.leaseEndsAt=previous.leaseEndsAt;}
   if(resumeToken&&resumeIntent?.leaseEndsAt)s.leaseEndsAt=resumeIntent.leaseEndsAt;
   const hostControl=purpose==='control'&&role==='sharer'&&nativeHost?.issueChallenge;
@@ -277,11 +296,11 @@ function makeSession(person,wire,role,purpose,resumeToken=null,previous=null){
   const hello=async()=>{
     try{await s.challengeReady;if(s.sentHello||current!==s)return;s.sentHello=true;
       send(s,{type:'hello',key:identity.key,challenge:s.challenge,purpose:s.purpose});
-    }catch{if(current===s)finish('Windows host challenge failed.');}
+    }catch{if(current===s)finish('Windows host challenge failed.',true,false,'host-not-ready');}
   };
   wire.on('open',hello);if(wire.open)hello();
   wire.on('data',data=>{
-    s.queue=s.queue.then(async()=>{await s.challengeReady;await hello();return handle(s,data)}).catch(()=>{if(current===s)finish('Could not verify the other device.')});
+    s.queue=s.queue.then(async()=>{await s.challengeReady;await hello();return handle(s,data)}).catch(()=>{if(current===s)finish('Could not verify the other device.',true,false,'verification')});
   });
   wire.on('iceStateChanged',()=>checkSessionTransport(s));
   wire.on('close',()=>transportLost(s,'Connection closed. Select your device to reconnect.'));
@@ -294,7 +313,11 @@ async function handle(s,d){
     resumeIntent=storeResume(s);
     finish('Reconnecting to the approved PC…',false,true);return;
   }
-  if(d.type==='end')return finish('The other device ended the connection.',false,!!s.resumeToken&&s.role==='viewer'&&s.phase!=='controlling');
+  if(d.type==='end'){
+    const retry=!!s.resumeToken&&s.role==='viewer'&&s.phase!=='controlling'&&(!d.reason||d.reason==='resume-wait'||d.reason==='busy');
+    const message=typeof d.reason==='string'&&Object.hasOwn(END_MESSAGES,d.reason)?END_MESSAGES[d.reason]:'The other device ended the connection.';
+    return finish(message,false,retry);
+  }
   if(d.type==='hello'&&s.phase==='auth'&&!s.remoteKey){
     if(d.purpose!==s.purpose||!keyPattern.test(d.key)||!noncePattern.test(d.challenge)||d.key===identity.key||encode(decode(d.key))!==d.key)throw Error('Bad hello');
     if(s.person.key&&s.person.key!==d.key)throw Error('Fingerprint changed');
@@ -318,6 +341,12 @@ async function handle(s,d){
       describe(s,'Compare the fingerprints, then confirm on both devices.','Fingerprint matches','Decline',true);
     }else{
       if(!s.person.key)throw Error('Unpaired');
+      // A saved device can receive a new five-digit locator after a collision.
+      // Adopt it only after its pinned key has signed the new locator and,
+      // for Windows control, the native verifier has accepted the proof.
+      if(s.role==='sharer'&&contacts.some(p=>p.key===s.person.key&&p.locator!==s.person.locator)){
+        contacts=contacts.map(p=>p.key===s.person.key?{...p,locator:s.person.locator}:p);save();update();
+      }
       s.phase='verified';
       if(s.role==='sharer')send(s,{type:'ready'});else{describe(s,'Waiting for '+s.person.name+' to share their screen…');requestScreen(s)}
     }
@@ -339,8 +368,8 @@ async function handle(s,d){
   if(d.type==='request'&&s.role==='sharer'&&s.phase==='verified'&&noncePattern.test(d.token)){
     s.token=d.token;
     if(s.previous){
-      if(d.resume!==s.previous.token||Date.now()>=s.previous.resumeUntil){if(current===s)finish('Reconnection not authorized.');return;}
-      const resumed=await nativeHost.resume();if(!resumed){if(current===s)finish('Reconnection not authorized.');return;}
+      if(d.resume!==s.previous.token||Date.now()>=s.previous.resumeUntil){if(current===s)finish('Reconnection not authorized.',true,false,'resume-unavailable');return;}
+      const resumed=await nativeHost.resume();if(!resumed){if(current===s)finish('Reconnection not authorized.',true,false,'resume-unavailable');return;}
       if(current!==s)return;setLeaseFromHost(s,resumed);
       s.previous=null;s.phase='sharing';s.capture?.getTracks().forEach(t=>{t.enabled=true});monitorControl(s);
       watchMedia(s,peer.call(peerId(s.person.locator),s.capture,{metadata:{token:s.token},sdpTransform:videoStartSdp}));tuneSender(s.media);
@@ -378,21 +407,21 @@ $('accept').onclick=async()=>{
   const includeSound=$('share-audio').checked===true,minutes=Number($('session-limit').value);
   s.phase='choosing';describe(s,nativeHost?'Choose a display and approve in the Windows dialog.':'Choose a screen, window or tab to share.','','Cancel');
   try{
-    if(s.purpose==='control'&&nativeHost?.prepare&&!(await nativeHost.prepare(minutes)))return finish('Could not prepare control approval.');
+    if(s.purpose==='control'&&nativeHost?.prepare&&!(await nativeHost.prepare(minutes)))return finish('Could not prepare control approval.',true,false,'approval-failed');
     if(current!==s)return;
     const stream=await navigator.mediaDevices.getDisplayMedia({video:s.purpose==='control'?{width:{ideal:1280,max:1280},height:{ideal:720,max:720},frameRate:{ideal:60,max:60}}:true,audio:includeSound?{echoCancellation:false,noiseSuppression:false,autoGainControl:false}:false,systemAudio:includeSound?'include':'exclude'});
     if(s.purpose==='control')try{stream.getVideoTracks()[0].contentHint='motion'}catch{}
     if(current!==s){stream.getTracks().forEach(t=>t.stop());return}
     s.capture=stream;
-    if(s.purpose==='control'){const approved=nativeHost&&await nativeHost.start();if(!approved){stream.getTracks().forEach(t=>t.stop());return finish('Native control approval was not granted.');}if(current!==s){nativeHost.stop();return;}s.controlActive=true;setLeaseFromHost(s,approved);}
+    if(s.purpose==='control'){const approved=nativeHost&&await nativeHost.start();if(!approved){stream.getTracks().forEach(t=>t.stop());return finish('Native control approval was not granted.',true,false,'approval-failed');}if(current!==s){nativeHost.stop();return;}s.controlActive=true;setLeaseFromHost(s,approved);}
     stream.getVideoTracks()[0].addEventListener('ended',()=>{if(current?.capture===stream)finish('You stopped sharing.')});
     s.phase='sharing';updateLeaseUI();
     watchMedia(s,peer.call(peerId(s.person.locator),stream,{metadata:{token:s.token},sdpTransform:videoStartSdp}));
     tuneSender(s.media);if(s.purpose==='control')monitorControl(s);
     clearTimeout(s.timer);describe(s,(s.purpose==='control'?'Your PC is being controlled by ':'Sharing your screen with ')+s.person.name+'. '+(stream.getAudioTracks?.().length?'System sound is included.':'No sound track was shared.'),'',s.purpose==='control'?'Stop control':'Stop sharing');
-  }catch{if(current===s)finish('Screen sharing canceled or unavailable.')}
+  }catch{if(current===s)finish('Screen sharing canceled or unavailable.',true,false,'capture-denied')}
 };
-$('end').onclick=()=>finish(current?.phase==='complete'?'Device paired.':'Connection ended.');
+$('end').onclick=()=>finish(current?.phase==='complete'?'Device paired.':'Connection ended.',true,false,current?.phase==='approval'||current?.phase==='pairing'?'declined':'ended');
 // Chromium's video encoder supports a non-binding initial bitrate hint in SDP.
 // Apply it to primary video codecs only, in both offer and answer. Do not set a
 // minimum bitrate: congestion control remains free to reduce quality on slow links.
@@ -473,7 +502,8 @@ function watchMedia(s,media){
 function connectTo(person,view,resumeToken=null){
   if(!ready||current)return;
   const purpose=view==='control'?'control':view?'view':'pair';
-  try{makeSession(person,peer.connect(peerId(person.locator),{reliable:true,serialization:'json',metadata:{purpose,resume:!!resumeToken}}),'viewer',purpose,resumeToken)}
+  if(purpose==='control'&&!resumeToken&&resumeIntent?.key===person.key&&Date.now()<resumeIntent.until)resumeToken=resumeIntent.token;
+  try{makeSession(person,peer.connect(peerId(person.locator),{reliable:true,serialization:'json',metadata:{purpose,resume:!!resumeToken,...(purpose!=='pair'?{peerKey:identity.key}:{})}}),'viewer',purpose,resumeToken)}
   catch{report('Could not start connection.');if(resumeToken)retryResume();}
 }
 $('add-contact').onsubmit=e=>{
@@ -523,6 +553,11 @@ function startPeer(){
       if(Date.now()>=resumeIntent.until){endResume('Resume expired. Close other Control tabs before trying again.');setReady(false,'Device already open');return;}
       p.destroy();setReady(false,'Reconnecting…');clearTimeout(reconnectTimer);reconnectTimer=setTimeout(startPeer,1000);return;
     }
+    if(error.type==='unavailable-id'&&!current&&contacts.length){
+      // Keep the paired code stable if another tab is still using it.
+      p.destroy();setReady(false,'Device already open');report('Another Control window may be using this device code. Close duplicate tabs; Control will retry the same code.');
+      clearTimeout(reconnectTimer);reconnectTimer=setTimeout(startPeer,2000);return;
+    }
     if(error.type==='unavailable-id'&&!current&&collisions++<5){clearResume();
       p.destroy();identity.locator=randomCode();save();setReady(false,'Getting new code…');startPeer();return;
     }
@@ -530,19 +565,40 @@ function startPeer(){
     if(error.type!=='unavailable-id')scheduleSignalRetry();
   });
   p.on('connection',wire=>{
-    const locator=fromPeer(wire.peer),purpose=wire.metadata?.purpose;
-    const known=contacts.find(person=>person.locator===locator);
-    const old=current;
-    if(ready&&wire.metadata?.resume===true&&purpose==='control'&&old?.phase==='suspended'&&known?.key===old.person.key&&locator===old.person.locator&&Date.now()<old.resumeUntil){
+    if(peer!==p||pageClosing){wire.close();return;}
+    const locator=fromPeer(wire.peer),purpose=wire.metadata?.purpose,requestedResume=wire.metadata?.resume===true;
+    const byLocator=contacts.find(person=>person.locator===locator);
+    const claimedKey=typeof wire.metadata?.peerKey==='string'&&keyPattern.test(wire.metadata.peerKey)?wire.metadata.peerKey:null;
+    const byKey=claimedKey?contacts.find(person=>person.key===claimedKey):null;
+    const conflict=!!(byLocator&&byKey&&byLocator.key!==byKey.key);
+    // The public key hint is not authorization. It selects a pinned key for
+    // the signed, DTLS-bound proof; never trust the unverified locator alone.
+    const known=conflict?null:(claimedKey?(byKey&&{...byKey,locator}):byLocator);
+    const reject=reason=>{
+      const close=()=>wire.close();
+      const tell=()=>{if(wire.open){wire.send({type:'end',reason});setTimeout(close,250);}};
+      if(wire.open)tell();else wire.on('open',tell);setTimeout(close,5000);
+    };
+    if(!locator||locator===identity.locator||!['pair','view','control'].includes(purpose))return reject('verification');
+    if(conflict)return reject('locator-conflict');
+    if(purpose==='control'&&!nativeHost)return reject('host-required');
+    if(purpose!=='pair'&&!known)return reject('not-paired');
+    let old=current;
+    if(old?.phase==='complete'&&known&&old.remoteKey===known.key&&!requestedResume){
+      finish('Pairing finished.',false);old=current;
+    }
+    if(requestedResume){
+      const same=purpose==='control'&&old?.person.key===known?.key&&locator===old?.person.locator;
+      if(!same)return reject('resume-unavailable');
+      if(old.phase==='sharing'||old.previous)return reject('resume-wait');
+      if(old.phase!=='suspended'||Date.now()>=old.resumeUntil)return reject('resume-unavailable');
       clearTimeout(old.timer);current=null;old.wire.close();old.media?.close();
       makeSession(known,wire,'sharer','control',null,old);return;
     }
-    const allowed=ready&&!current&&wire.metadata?.resume!==true&&locator&&locator!==identity.locator&&((purpose==='view'&&known)||(purpose==='control'&&nativeHost&&known)||(purpose==='pair'&&!known&&Date.now()<pairUntil));
-    if(!allowed){
-      const reject=()=>{wire.send({type:'end'});setTimeout(()=>wire.close(),250)};
-      if(wire.open)reject();else wire.on('open',reject);
-      setTimeout(()=>wire.close(),5000);return;
-    }
+    if(old)return reject(old.phase==='suspended'?'paused':'busy');
+    if(purpose==='pair'&&(byLocator||Date.now()>=pairUntil))return reject('pairing-closed');
+    // An incoming data connection may arrive during a transient signaling
+    // reconnect; the normal fingerprint proof and local approval still apply.
     makeSession(known||{name:'Device '+locator,locator},wire,'sharer',purpose);
   });
   p.on('call',media=>{
@@ -853,7 +909,7 @@ surface.onkeyup=e=>{
   if(e.code==='KeyF'&&fHeld){if(!fChord&&!fSent)key('KeyF',true);if(fSent||!fChord)key('KeyF',false);fHeld=fSent=fChord=false;return;}
   key(e.code,false);
 };
-if(nativeHost){nativeHost.onStop(()=>finish('Local PC owner stopped control.'));nativeHost.onTrustChanged?.(refreshTrust);nativeHost.onTrustError?.(()=>report('Device verified for this session, but Windows could not save its authorization.'));}
+if(nativeHost){nativeHost.onStop(()=>finish('Local PC owner stopped control.',true,false,'host-stopped'));nativeHost.onTrustChanged?.(refreshTrust);nativeHost.onTrustError?.(()=>report('Device verified for this session, but Windows could not save its authorization.'));}
 addEventListener('blur',releaseInput);
 addEventListener('online',recoverOnWake);
 addEventListener('offline',()=>{releaseInput();checkSessionTransport(current);if(!ready)scheduleSignalRetry()});
