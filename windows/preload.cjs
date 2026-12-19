@@ -6,7 +6,7 @@ contextBridge.exposeInMainWorld('controlHost',Object.freeze({
   revoke:key=>ipcRenderer.invoke('control:revoke',key),
   onTrustChanged:callback=>ipcRenderer.on('control:trust-changed',()=>callback()),
   onTrustError:callback=>ipcRenderer.on('control:trust-error',()=>callback()),
-  prepare:()=>ipcRenderer.invoke('control:prepare'),
+  prepare:minutes=>ipcRenderer.invoke('control:prepare',minutes),
   start:()=>ipcRenderer.invoke('control:start'),
   input:event=>ipcRenderer.send('control:input',event),
   pause:()=>ipcRenderer.send('control:pause'),

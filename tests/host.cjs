@@ -12,3 +12,16 @@ console.log('PASS: native input schema allow-list and bounds');
 assert.deepEqual(validate({type:'relative',dx:20,dy:-10}),{type:'relative',dx:20,dy:-10});
 assert.deepEqual(validate({type:'relative-button',button:0,down:true}),{type:'relative-button',button:0,down:true});
 for(const d of [{type:'relative',dx:8193,dy:0},{type:'relative',dx:1.5,dy:0},{type:'relative',dx:0,dy:Infinity},{type:'relative-button',button:4,down:true}])assert.equal(validate(d),null);
+
+// The approved deadline is independent from the reconnect grace, and only local
+// allow-listed selections can create it.
+const {SESSION_MINUTES,sessionDuration,remainingSession,pauseDeadline}=require('../windows/session.cjs');
+assert.deepEqual(SESSION_MINUTES,[30,60,120,240,480,600,720]);
+assert.equal(sessionDuration(600),10*60*60*1000);
+for(const invalid of ['600',null,undefined,0,-1,31,721,NaN,Infinity])assert.equal(sessionDuration(invalid),0);
+const now=1000000,end=now+sessionDuration(600);
+assert.equal(remainingSession(end,now+3600000),9*3600000);
+assert.equal(remainingSession(end,end+1),0);
+assert.equal(pauseDeadline(end,now,5*60000),now+5*60000);
+assert.equal(pauseDeadline(end,end-60000,5*60000),end);
+console.log('PASS: approved time-limit allow-list, hard deadline, and bounded reconnect grace');

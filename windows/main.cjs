@@ -5,13 +5,14 @@ const {validate}=require('./input.cjs');
 const {createUpdateChecker,launchUpdateRunner}=require('./updates.cjs');
 const {startupShortcutPath,hasStartupShortcut,setStartupShortcut}=require('./startup.cjs');
 const {createChallengeVerifier,createTrustStore}=require('./trust.cjs');
+const {sessionDuration,remainingSession,pauseDeadline}=require('./session.cjs');
 const challenges=createChallengeVerifier();
 const RESUME_MS=5*60*1000;
 let trust,verifiedPeer=null,approvedPeer=null,rememberApproved=false,activePeer=null,pausedUntil=0,pauseTimer;
-let applyingUpdate=false,win,helper,approvedUntil=0,prepareUntil=0,approvedBounds=null,active=false,starting=false,generation=0,lease,rateTime=0,count=0;
+let applyingUpdate=false,win,helper,approvedUntil=0,prepareUntil=0,prepareDuration=0,approvedDuration=0,leaseEndsAt=0,approvedBounds=null,active=false,starting=false,generation=0,lease,rateTime=0,count=0;
 const local=e=>win&&!win.isDestroyed()&&e.sender===win.webContents&&e.senderFrame===win.webContents.mainFrame;
 function stop(notify=true){
-  generation++; clearTimeout(pauseTimer);pausedUntil=0;activePeer=null;challenges.clear();verifiedPeer=null;approvedPeer=null;rememberApproved=false;active=false;approvedUntil=0;prepareUntil=0;approvedBounds=null;clearTimeout(lease);
+  generation++; clearTimeout(pauseTimer);pausedUntil=0;activePeer=null;challenges.clear();verifiedPeer=null;approvedPeer=null;rememberApproved=false;active=false;approvedUntil=0;prepareUntil=0;prepareDuration=approvedDuration=leaseEndsAt=0;approvedBounds=null;clearTimeout(lease);
   const child=helper;helper=null;
   if(child){try{child.stdin.end(JSON.stringify({type:'release'})+'\n')}catch{}}
   if(win&&!win.isDestroyed()){
@@ -37,24 +38,25 @@ app.whenReady().then(async()=>{
   ipcMain.handle('control:verify',(e,message)=>{if(!local(e)||starting||applyingUpdate||(active&&(!pausedUntil||Date.now()>=pausedUntil)))return false;verifiedPeer=challenges.consume(message);return !!verifiedPeer&&(!active||(verifiedPeer.key===activePeer?.key&&verifiedPeer.locator===activePeer?.locator));});
   ipcMain.handle('control:trusted-list',e=>local(e)?trust.list():[]);
   ipcMain.handle('control:revoke',(e,key)=>{if(!local(e)||active||starting)return false;try{trust.revoke(key);if(verifiedPeer?.key===key)stop(false);return true}catch{return false}});
-  ipcMain.handle('control:prepare',e=>{if(!local(e)||active||starting||applyingUpdate||!verifiedPeer||Date.now()>=verifiedPeer.expires)return false;prepareUntil=Date.now()+10000;return true});
+  ipcMain.handle('control:prepare',(e,minutes)=>{const duration=sessionDuration(minutes);if(!local(e)||!duration||active||starting||applyingUpdate||!verifiedPeer||Date.now()>=verifiedPeer.expires)return false;prepareDuration=duration;prepareUntil=Date.now()+10000;return true});
   ses.setDisplayMediaRequestHandler(async(req,callback)=>{
-    approvedUntil=0;
+    approvedUntil=0;approvedDuration=0;
     if(req.frame!==wc.mainFrame||!req.userGesture||!req.videoRequested||active||applyingUpdate)return callback(null);
-    const nonce=generation,control=Date.now()<prepareUntil&&verifiedPeer&&Date.now()<verifiedPeer.expires,person=control?verifiedPeer:null;prepareUntil=0;approvedBounds=null;approvedPeer=null;rememberApproved=false;
+    const nonce=generation,control=Date.now()<prepareUntil&&prepareDuration>0&&verifiedPeer&&Date.now()<verifiedPeer.expires,person=control?verifiedPeer:null,duration=control?prepareDuration:0;prepareUntil=0;prepareDuration=0;approvedBounds=null;approvedPeer=null;rememberApproved=false;
     try{
       const sources=await desktopCapturer.getSources({types:['screen'],thumbnailSize:{width:0,height:0}});
       const displays=screen.getAllDisplays().map(d=>({display:d,source:sources.find(s=>s.display_id===String(d.id))})).filter(d=>d.source);
       if(!displays.length||nonce!==generation||!win||win.isDestroyed())return callback(null);
       const primary=screen.getPrimaryDisplay().id;
+      const durationLabel=duration===30*60000?'30 minutes':(duration/3600000)+' hour'+(duration===3600000?'':'s');
       const labels=displays.map(({display:d},i)=>(control?'Control ':'Share ')+(d.label||'Display '+(i+1))+(d.id===primary?' (primary)':'')+' · '+d.size.width+'×'+d.size.height);
-      const result=await dialog.showMessageBox(win,{type:'warning',title:control?'Allow remote control?':'Share a display?',message:control?'Select a display to share and allow the verified device to use your keyboard and mouse.':'Choose the Windows display to share with the paired device.',detail:(control?'Verified device '+person.locator+'\nFingerprint: '+person.fingerprint+'\nStay at this PC. Stop with Ctrl+Shift+F12. A disconnected session may resume for five minutes from this verified device, within the original 30 minute session. New sessions require local approval.':'Only approve a request you expect.')+(req.audioRequested&&process.platform==='win32'?'\nSystem sound will also be shared (all Windows playback audio, not the microphone).':'\nNo audio will be captured.'),...(control?{checkboxLabel:'Remember this verified device in Windows',checkboxChecked:true}:{}),buttons:['Cancel',...labels],defaultId:0,cancelId:0});
+      const result=await dialog.showMessageBox(win,{type:'warning',title:control?'Allow remote control for '+durationLabel+'?':'Share a display?',message:control?'Select a display to share and allow the verified device to use your keyboard and mouse.':'Choose the Windows display to share with the paired device.',detail:(control?'Verified device '+person.locator+'\nFingerprint: '+person.fingerprint+'\nStay at this PC. Stop with Ctrl+Shift+F12. A disconnected session may resume for five minutes from this verified device, within this '+durationLabel+' approval. The timer does not reset on reconnect. You can stop at any time. New sessions require local approval.':'Only approve a request you expect.')+(req.audioRequested&&process.platform==='win32'?'\nSystem sound will also be shared (all Windows playback audio, not the microphone).':'\nNo audio will be captured.'),...(control?{checkboxLabel:'Remember this verified device in Windows',checkboxChecked:true}:{}),buttons:['Cancel',...labels],defaultId:0,cancelId:0});
       const selected=displays[result.response-1];
       if(!selected||nonce!==generation||!win||win.isDestroyed())return callback(null);
       if(control){
         const bounds=screen.dipToScreenRect(null,selected.display.bounds);
         if(!bounds||![bounds.x,bounds.y,bounds.width,bounds.height].every(Number.isInteger)||bounds.width<=0||bounds.height<=0)return callback(null);
-        approvedBounds=bounds;approvedUntil=Date.now()+30000;approvedPeer=person;rememberApproved=result.checkboxChecked===true;
+        approvedBounds=bounds;approvedUntil=Date.now()+30000;approvedDuration=duration;approvedPeer=person;rememberApproved=result.checkboxChecked===true;
       }
       callback({video:selected.source,...(req.audioRequested&&process.platform==='win32'?{audio:'loopback'}:{})});
     }catch{callback(null)}
@@ -63,8 +65,8 @@ app.whenReady().then(async()=>{
   for(const event of ['display-added','display-removed','display-metrics-changed'])screen.on(event,()=>{if(active||starting||approvedUntil||prepareUntil)stop()});
   const emergency=globalShortcut.register('CommandOrControl+Shift+F12',()=>stop());
   ipcMain.handle('control:start',async e=>{
-    if(!local(e)||!emergency||active||starting||applyingUpdate||Date.now()>approvedUntil||process.platform!=='win32')return false;
-    const nonce=++generation,bounds=approvedBounds,person=approvedPeer,remember=rememberApproved;starting=true;approvedUntil=0;approvedBounds=null;approvedPeer=null;rememberApproved=false;verifiedPeer=null;
+    if(!local(e)||!emergency||active||starting||applyingUpdate||Date.now()>approvedUntil||!approvedDuration||process.platform!=='win32')return false;
+    const nonce=++generation,bounds=approvedBounds,person=approvedPeer,remember=rememberApproved,duration=approvedDuration;starting=true;approvedUntil=0;approvedDuration=0;approvedBounds=null;approvedPeer=null;rememberApproved=false;verifiedPeer=null;
     try{
       if(nonce!==generation||!local(e)||!bounds||!person)return false;
       const exe=app.isPackaged?path.join(process.resourcesPath,'helper','ControlInput.exe'):path.join(__dirname,'publish','ControlInput.exe');
@@ -78,23 +80,26 @@ app.whenReady().then(async()=>{
       if(remember){try{trust.remember(person.key)}catch{win.webContents.send('control:trust-error');}}
       win.webContents.send('control:trust-changed');
       win.setAlwaysOnTop(true);win.setTitle('CONTROL ACTIVE — Ctrl+Shift+F12 to stop');
-      lease=setTimeout(()=>stop(),30*60*1000);return true;
+      leaseEndsAt=Date.now()+duration;lease=setTimeout(()=>stop(),duration);return {remainingMs:remainingSession(leaseEndsAt)};
     }catch{stop();return false}finally{starting=false}
   });
   ipcMain.on('control:pause',e=>{
     if(!local(e)||!active||!helper||pausedUntil)return;
-    pausedUntil=Date.now()+RESUME_MS;verifiedPeer=null;challenges.clear();
+    if(!remainingSession(leaseEndsAt)){stop();return;}
+    pausedUntil=pauseDeadline(leaseEndsAt,Date.now(),RESUME_MS);verifiedPeer=null;challenges.clear();
     try{helper.stdin.write(JSON.stringify({type:'release'})+'\n')}catch{stop();return;}
     win.setTitle('CONTROL PAUSED — Ctrl+Shift+F12 to stop');
-    pauseTimer=setTimeout(()=>stop(),RESUME_MS);
+    pauseTimer=setTimeout(()=>stop(),Math.max(0,pausedUntil-Date.now()));
   });
   ipcMain.handle('control:resume',e=>{
     if(!local(e)||!active||!helper||!pausedUntil||Date.now()>=pausedUntil||!verifiedPeer||Date.now()>=verifiedPeer.expires||verifiedPeer.key!==activePeer?.key||verifiedPeer.locator!==activePeer?.locator)return false;
+    if(!remainingSession(leaseEndsAt)){stop();return false;}
     clearTimeout(pauseTimer);pausedUntil=0;verifiedPeer=null;
-    win.setTitle('CONTROL ACTIVE — Ctrl+Shift+F12 to stop');return true;
+    win.setTitle('CONTROL ACTIVE — Ctrl+Shift+F12 to stop');return {remainingMs:remainingSession(leaseEndsAt)};
   });
   ipcMain.on('control:input',(e,event)=>{
     if(!local(e)||!active||!helper||pausedUntil)return;
+    if(!remainingSession(leaseEndsAt)){stop();return;}
     const data=validate(event);if(!data)return;
     const now=Date.now();if(now-rateTime>=1000){rateTime=now;count=0;}
     if(++count>180||helper.stdin.writableLength>8192){stop();return;}
