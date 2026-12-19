@@ -99,6 +99,21 @@ try {
   }
   Start-Process -FilePath $AppExecutable -WorkingDirectory $resolvedInstall -ErrorAction Stop | Out-Null
   $updateComplete = $true
+  # Only remove the exact verified download, and only after the installed
+  # application has been checked and launched. Leave failed/changed files alone.
+  try {
+    if (Test-Path -LiteralPath $InstallerPath -PathType Leaf) {
+      $download = Get-Item -LiteralPath $InstallerPath
+      if ($download.Name -eq ('Control-Setup-' + $ExpectedVersion + '.exe') -and
+          !($download.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -and
+          (Get-FileHash -LiteralPath $InstallerPath -Algorithm SHA256).Hash.ToLowerInvariant() -eq $ExpectedDigest.ToLowerInvariant()) {
+        Remove-Item -LiteralPath $InstallerPath -ErrorAction Stop
+      }
+    }
+  } catch {
+    Add-Type -AssemblyName System.Windows.Forms
+    [System.Windows.Forms.MessageBox]::Show("Control updated successfully, but the downloaded installer could not be removed. You may delete it manually.", 'Control updated', 'OK', 'Warning') | Out-Null
+  }
   try {
     Remove-Item -LiteralPath $backupDirectory -Recurse -Force
   } catch {

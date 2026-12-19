@@ -118,6 +118,7 @@ internal static class Program {
         }
     }
     [STAThread] static void Main(string[] args) {
+        if(args.Length>0&&args[0]=="--cleanup-installer") {InstallerCleanup.Run(args);return;}
         SetProcessDpiAwarenessContext(new IntPtr(-4));
         if(args.Length!=4||!int.TryParse(args[0],out int x)||!int.TryParse(args[1],out int y)||!int.TryParse(args[2],out int w)||!int.TryParse(args[3],out int h)||w<=0||h<=0)return;
         selectedBounds=new System.Drawing.Rectangle(x,y,w,h);

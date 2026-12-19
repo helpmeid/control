@@ -1,0 +1,27 @@
+'use strict';
+const assert=require('node:assert/strict'), fs=require('node:fs'),path=require('node:path');
+const root=path.resolve(__dirname,'..');
+const read=p=>fs.readFileSync(path.join(root,p),'utf8');
+const config=JSON.parse(read('package.json'));
+const installer=read(config.build.nsis.include);
+const cleanup=read('windows/InstallerCleanup.cs'),program=read('windows/Program.cs'),updater=read('windows/update-runner.ps1');
+// Guard the packaging wiring and the narrow scope of the cleanup entry point.
+assert.equal(config.build.nsis.include,'build/installer.nsh');
+assert.match(installer,/!macro customInstall/);
+assert.match(installer,/IfSilent control_cleanup_done/);
+assert.match(installer,/GetCurrentProcessId/);
+assert.match(installer,/--cleanup-installer \$0 "\$EXEPATH" "\$\{VERSION\}"/);
+assert.match(program,/args\[0\]=="--cleanup-installer".*InstallerCleanup.Run\(args\);return;/);
+assert.match(cleanup,/Control-Setup-/);
+assert.match(cleanup,/MainModule\?\.FileName/);
+assert.match(cleanup,/setup\.WaitForExit\(30\*60\*1000\)\|\|setup\.ExitCode!=0/);
+assert.match(cleanup,/FixedTimeEquals\(digest,current\)/);
+assert.match(cleanup,/File\.Delete\(installer\)/);
+assert.doesNotMatch(cleanup,/Directory\.Delete|Remove-Item|\.Kill\(/);
+const complete=updater.indexOf('$updateComplete = $true');
+const deletion=updater.indexOf('Remove-Item -LiteralPath $InstallerPath -ErrorAction Stop');
+assert.ok(complete>=0&&deletion>complete);
+assert.match(updater.slice(complete,deletion),/ExpectedDigest/);
+assert.match(updater.slice(complete,deletion),/Control-Setup-/);
+assert.doesNotMatch(updater,/Remove-Item -LiteralPath \$InstallerPath[^\n]*-Recurse/);
+console.log('PASS: installer cleanup wiring, exact process/path/digest checks, successful-update ordering (static guards)');

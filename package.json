@@ -1,11 +1,11 @@
 {
   "name": "control-windows",
-  "version": "3.11.1",
+  "version": "3.11.2",
   "private": true,
   "description": "Attended Control Windows host",
   "main": "windows/main.cjs",
   "scripts": {
-    "test": "node tests/quality.cjs && node tests/pairing.cjs && node tests/host.cjs && node tests/updates.cjs && node tests/trust.cjs && node tests/startup.cjs",
+    "test": "node tests/installer-cleanup.cjs && node tests/quality.cjs && node tests/pairing.cjs && node tests/host.cjs && node tests/updates.cjs && node tests/trust.cjs && node tests/startup.cjs",
     "start": "electron .",
     "dist": "electron-builder --win nsis --x64 --publish never"
   },
@@ -40,7 +40,8 @@
       "perMachine": false,
       "allowElevation": false,
       "allowToChangeInstallationDirectory": false,
-      "runAfterFinish": false
+      "runAfterFinish": false,
+      "include": "build/installer.nsh"
     },
     "artifactName": "Control-Setup-${version}.${ext}"
   }
