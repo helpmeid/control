@@ -27,7 +27,7 @@ class Wire extends Events{
 }
 class Media extends Events{
   constructor(peer,metadata){super();this.peer=peer;this.metadata=metadata}
-  answer(){later(()=>this.emit('stream',{mock:true}))}
+  answer(){later(()=>this.emit('stream',this.stream))}
   close(){if(this.closed)return;this.closed=true;this.emit('close');this.other.closed=true;this.other.emit('close')}
 }
 class Peer extends Events{
@@ -46,24 +46,25 @@ class Peer extends Events{
   }
   call(target,stream,options){
     const outbound=new Media(target,options.metadata),inbound=new Media(this.id,options.metadata);
-    outbound.other=inbound;inbound.other=outbound;later(()=>peers.get(target).emit('call',inbound));return outbound;
+    outbound.other=inbound;inbound.other=outbound;inbound.stream=stream;later(()=>peers.get(target).emit('call',inbound));return outbound;
   }
   reconnect(){this.reconnectCalls=(this.reconnectCalls||0)+1;this.disconnected=false;this.emit('open')}
   destroy(){this.destroyed=true;if(peers.get(this.id)===this)peers.delete(this.id)}
 }
 class Element{
-  constructor(){this.textContent='';this.value='';this.children=[];this.hidden=false;this.classList={toggle(){}}}
+  constructor(){this.textContent='';this.value='';this.children=[];this.hidden=false;this.classes=new Set();this.classList={toggle:(n,v)=>v?this.classes.add(n):this.classes.delete(n),add:n=>this.classes.add(n)}}
   replaceChildren(){this.children=[]}
   append(...nodes){this.children.push(...nodes)}
   setAttribute(){}
   select(){}
   focus(){}
 }
-function device(saved=new Map(),host=false,sessionSaved=new Map()){
+function device(saved=new Map(),host=false,sessionSaved=new Map(),popout=false){
   const elements=new Map(),element=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id)};
   const pageEvents={},documentEvents={},animationFrames=new Map(),videoFrames=new Map();
   let nextFrame=0,draws=0;
-  const video=element('screen'),canvas=element('desktop');
+  const video=element('screen'),canvas=element('desktop'),audio=element('remote-audio');
+  element('share-audio').checked=true;let audioPlays=0,blockAudio=false,popupURL=null;audio.play=async()=>{if(blockAudio)throw Error('Autoplay blocked');audioPlays++};
   video.readyState=2;video.videoWidth=1920;video.videoHeight=1080;video.currentTime=0;
   video.play=async()=>{};
   canvas.getContext=()=>({drawImage:(source,x,y,w,h)=>{assert.equal(source,video);assert.equal(w,video.videoWidth);assert.equal(h,video.videoHeight);draws++;}});
@@ -74,21 +75,21 @@ function device(saved=new Map(),host=false,sessionSaved=new Map()){
     video.cancelVideoFrameCallback=id=>videoFrames.delete(id);
   }
   function tickVideoFrame(){const frames=[...videoFrames.values()];videoFrames.clear();frames.forEach(fn=>fn(performance.now(),{}));}
-  const doc={getElementById:element,createElement:()=>new Element(),fullscreenElement:null,addEventListener:(name,fn)=>documentEvents[name]=fn,exitFullscreen:async()=>{doc.fullscreenElement=null;documentEvents.fullscreenchange?.()}};
+  const doc={body:new Element(),getElementById:element,createElement:()=>new Element(),fullscreenElement:null,addEventListener:(name,fn)=>documentEvents[name]=fn,exitFullscreen:async()=>{doc.fullscreenElement=null;documentEvents.fullscreenchange?.()}};
   doc.pointerLockElement=null;doc.exitPointerLock=()=>{doc.pointerLockElement=null;documentEvents.pointerlockchange?.()};
   element('input-surface').requestPointerLock=async()=>{doc.pointerLockElement=element('input-surface');documentEvents.pointerlockchange?.()};
   element('player').requestFullscreen=async()=>{doc.fullscreenElement=element('player');documentEvents.fullscreenchange?.()};
-  let captureCalls=0,starts=0,stops=0,proofs=0,pauses=0,resumes=0,checked=false;const inputs=[];const verifier=createChallengeVerifier();const controlHost=host?{issueChallenge:async m=>{checked=false;return verifier.issue(m)},verifyProof:async p=>{checked=!!verifier.consume(p);if(checked)proofs++;return checked},prepare:async()=>checked,start:async()=>{if(!checked)return false;starts++;return true},pause:()=>{pauses++;checked=false;},resume:async()=>{if(!checked)return false;resumes++;return true;},stop:()=>{stops++;checked=false;verifier.clear()},input:d=>inputs.push(d),onStop:()=>{}}:undefined;
-  const sandbox={window:{isSecureContext:true,Peer,controlHost},crypto,TextEncoder,TextDecoder,Uint8Array,Uint32Array,btoa,atob,
+  let lastCapture,lastConstraints,captureCalls=0,starts=0,stops=0,proofs=0,pauses=0,resumes=0,checked=false;const inputs=[];const verifier=createChallengeVerifier();const controlHost=host?{issueChallenge:async m=>{checked=false;return verifier.issue(m)},verifyProof:async p=>{checked=!!verifier.consume(p);if(checked)proofs++;return checked},prepare:async()=>checked,start:async()=>{if(!checked)return false;starts++;return true},pause:()=>{pauses++;checked=false;},resume:async()=>{if(!checked)return false;resumes++;return true;},stop:()=>{stops++;checked=false;verifier.clear()},input:d=>inputs.push(d),onStop:()=>{}}:undefined;
+  const sandbox={window:{isSecureContext:true,Peer,controlHost,open:url=>{popupURL=url;return {}},close:()=>pageEvents.pagehide()},location:{hash:popout?'#viewer':'',href:'https://control.example/'+(popout?'#viewer':''),reload(){}},crypto,TextEncoder,TextDecoder,Uint8Array,Uint32Array,btoa,atob,
     document:doc,performance,requestAnimationFrame:fn=>{animationFrames.set(++nextFrame,fn);return nextFrame;},cancelAnimationFrame:id=>animationFrames.delete(id),
     sessionStorage:{getItem:k=>sessionSaved.get(k)??null,setItem:(k,v)=>sessionSaved.set(k,v),removeItem:k=>sessionSaved.delete(k)},
-    localStorage:{getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v)},
-    navigator:{mediaDevices:{getDisplayMedia:async()=>{captureCalls++;const track={stop(){},addEventListener(){}};return {getTracks:()=>[track],getVideoTracks:()=>[track]}}}},
+    localStorage:{getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v),removeItem:k=>saved.delete(k)},
+    navigator:{mediaDevices:{getDisplayMedia:async constraints=>{captureCalls++;lastConstraints=constraints;const track={enabled:true,stop(){},addEventListener(){}},sound={enabled:true,stop(){},addEventListener(){}};const audioTracks=constraints.audio?[sound]:[];return lastCapture={mock:true,getTracks:()=>[track,...audioTracks],getVideoTracks:()=>[track],getAudioTracks:()=>audioTracks}}}},
     setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),clearTimeout,
     setInterval:(fn,ms)=>setInterval(fn,ms).unref(),clearInterval,
     addEventListener:(n,f)=>pageEvents[n]=f,console};
   vm.createContext(sandbox);vm.runInContext(source,sandbox);
-  return {element,doc,saved,sessionSaved,pauses:()=>pauses,resumes:()=>resumes,inputs,pageEvents,signalPeer:()=>peers.get('control-v2-'+element('my-code').value),wire:()=>peers.get('control-v2-'+element('my-code').value)?.lastWire,tickFrame,tickVideoFrame,enableVideoCallbacks,draws:()=>draws,pendingFrames:()=>animationFrames.size,pendingVideoFrames:()=>videoFrames.size,proofs:()=>proofs,starts:()=>starts,stops:()=>stops,close:()=>pageEvents.pagehide(),capture:()=>captureCalls,contacts:()=>JSON.parse(saved.get('control-v2')||'{}').contacts||[]};
+  return {element,doc,saved,sessionSaved,lastCapture:()=>lastCapture,lastConstraints:()=>lastConstraints,audioPlays:()=>audioPlays,blockAudio:v=>blockAudio=v,popupURL:()=>popupURL,pauses:()=>pauses,resumes:()=>resumes,inputs,pageEvents,signalPeer:()=>peers.get('control-v2-'+element('my-code').value),wire:()=>peers.get('control-v2-'+element('my-code').value)?.lastWire,tickFrame,tickVideoFrame,enableVideoCallbacks,draws:()=>draws,pendingFrames:()=>animationFrames.size,pendingVideoFrames:()=>videoFrames.size,proofs:()=>proofs,starts:()=>starts,stops:()=>stops,close:()=>pageEvents.pagehide(),capture:()=>captureCalls,contacts:()=>JSON.parse(saved.get('control-v2')||'{}').contacts||[]};
 }
 const click=(d,id)=>d.element(id).onclick();
 const pair=(a,name,code)=>{a.element('contact-name').value=name;a.element('contact-code').value=code;a.element('add-contact').onsubmit({preventDefault(){}})};
@@ -109,7 +110,7 @@ const view=d=>d.element('contacts').children[0].children[1].onclick();
   view(a);await until(()=>!b.element('session').hidden&&b.element('accept').textContent==='Share screen'&&!b.element('accept').hidden);
   assert.equal(b.capture(),0);click(b,'end');await until(()=>a.element('session').hidden);assert.equal(b.capture(),0);
   view(a);await until(()=>!b.element('session').hidden&&b.element('accept').textContent==='Share screen'&&!b.element('accept').hidden);
-  await click(b,'accept');await until(()=>!a.element('screen').hidden&&a.element('screen').srcObject?.mock);
+  b.element('share-audio').checked=false;await click(b,'accept');await until(()=>!a.element('screen').hidden&&a.element('screen').srcObject?.mock);assert.equal(b.lastConstraints().audio,false);assert.equal(a.element('sound').hidden,true);
   assert.equal(b.capture(),1);click(b,'end');await until(()=>a.element('session').hidden);
   const saved=b.saved;b.close();b=device(saved);
   await until(()=>b.element('signal').textContent==='Ready');
@@ -143,6 +144,9 @@ const view=d=>d.element('contacts').children[0].children[1].onclick();
   control();await until(()=>b.element('accept').textContent==='Approve control'&&!b.element('accept').hidden);
   await click(b,'accept');await until(()=>!a.element('control-tools').hidden);
   assert.equal(b.starts(),1);assert.equal(b.proofs(),2);
+  assert.ok(b.lastConstraints().audio);assert.equal(b.lastConstraints().systemAudio,'include');
+  await until(()=>a.audioPlays()>0);assert.equal(a.element('remote-audio').srcObject,b.lastCapture());assert.equal(a.element('sound').textContent,'Mute sound');
+  click(a,'sound');assert.equal(a.element('remote-audio').muted,true);click(a,'sound');assert.equal(a.element('remote-audio').muted,false);
   a.element('input-surface').onkeydown({code:'KeyA',preventDefault(){}});
   await until(()=>b.inputs.length===1);assert.equal(b.inputs[0].code,'KeyA');
   const ke=code=>({code,preventDefault(){}});
@@ -177,6 +181,7 @@ const view=d=>d.element('contacts').children[0].children[1].onclick();
   await click(a,'fullscreen');
   assert.equal(a.doc.fullscreenElement,a.element('player'));
   assert.equal(a.element('fullscreen').textContent,'Exit fullscreen');
+  assert.ok(!a.element('player').classes.has('tools-open'));click(a,'tool-handle');assert.ok(a.element('player').classes.has('tools-open'));click(a,'tool-handle');assert.ok(!a.element('player').classes.has('tools-open'));
   surface.onpointerdown(pointer(1));surface.onpointerup(pointer(0));
   await until(()=>b.inputs.length===19);
   await click(a,'fullscreen');assert.equal(a.doc.fullscreenElement,null);
@@ -222,16 +227,23 @@ const view=d=>d.element('contacts').children[0].children[1].onclick();
   assert.deepEqual(b.inputs.slice(-2),[{type:'relative-button',button:0,down:true},{type:'relative-button',button:0,down:false}]);
   a.doc.exitPointerLock();await until(()=>b.inputs.at(-1).type==='release');
   assert.equal(a.element('mouse-lock').textContent,'Game mouse: off');
-  // Reload in the same tab using the real persisted identity + sessionStorage.
+  // Close/reopen in a new tab with no sessionStorage, using durable identity + resume record.
   const old=a;const beforeCapture=b.capture(),beforeStops=b.stops();
-  old.close();await until(()=>b.pauses()===1);
-  a=device(old.saved,false,old.sessionSaved);
+  old.close();await until(()=>b.pauses()===1);assert.ok(b.lastCapture().getTracks().every(t=>!t.enabled));
+  assert.ok(JSON.parse(old.saved.get('control-resume-v2')).until>Date.now());
+  a=device(old.saved,false,new Map());
   await until(()=>!a.element('control-tools').hidden&&a.element('screen').srcObject?.mock);
-  assert.equal(b.starts(),1);assert.equal(b.capture(),beforeCapture);assert.equal(b.resumes(),1);assert.equal(b.proofs(),3);assert.equal(b.stops(),beforeStops);
+  assert.equal(b.starts(),1);assert.equal(b.capture(),beforeCapture);assert.equal(b.resumes(),1);assert.equal(b.proofs(),3);assert.equal(b.stops(),beforeStops);assert.ok(b.lastCapture().getTracks().every(t=>t.enabled));
+  // Pop out by handing the existing approved session to another browser window.
+  const main=a;click(main,'popout');assert.match(main.popupURL(),/#viewer$/);assert.equal(main.element('signal').textContent,'In pop-out');assert.equal(main.element('resume-here').hidden,false);
+  await until(()=>b.pauses()===2);a=device(main.saved,false,new Map(),true);a.blockAudio(true);
+  await until(()=>!a.element('control-tools').hidden&&a.element('screen').srcObject?.mock);assert.ok(a.doc.body.classes.has('popout'));
+  assert.equal(b.starts(),1);assert.equal(b.capture(),beforeCapture);assert.equal(b.resumes(),2);assert.equal(b.proofs(),4);
+  await until(()=>a.element('sound').textContent==='Enable sound');a.blockAudio(false);click(a,'sound');await until(()=>a.element('sound').textContent==='Mute sound');
   a.element('input-surface').onkeydown(ke('KeyB'));await until(()=>b.inputs.at(-1)?.code==='KeyB');
-  click(b,'end');await until(()=>a.element('session').hidden);assert.equal(a.sessionSaved.size,0);assert.ok(b.stops()>0);assert.equal(a.pendingFrames(),0);assert.equal(a.pendingVideoFrames(),0);assert.equal(a.element('screen').srcObject,null);assert.equal(a.element('desktop').width,960);
+  click(b,'end');await until(()=>a.element('session').hidden);assert.equal(a.sessionSaved.size,0);assert.equal(a.saved.has('control-resume-v2'),false);assert.equal(a.element('remote-audio').srcObject,null);assert.ok(b.stops()>0);assert.equal(a.pendingFrames(),0);assert.equal(a.pendingVideoFrames(),0);assert.equal(a.element('screen').srcObject,null);assert.equal(a.element('desktop').width,960);
   a.close();b.close();
   console.log('PASS: verified control request, explicit approval, viewer focus and host stop');
-  console.log('PASS: same-tab refresh resumes the approved capture, mouse lock sends relative movement and buttons, explicit stop clears resume state');
+  console.log('PASS: closed-tab and pop-out reconnect resume the approved capture, pause tracks, sound and autoplay controls, mouse lock, explicit stop clears resume state');
   console.log('PASS: five-digit locator, default closed pairing, both fingerprint confirmations, saved identity, explicit capture consent, decline, revocation, pinned-key mismatch.');
 })().catch(e=>{console.error(e);process.exitCode=1});

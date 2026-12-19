@@ -6,6 +6,7 @@ const {createUpdateChecker,launchUpdateRunner}=require('./updates.cjs');
 const {startupShortcutPath,hasStartupShortcut,setStartupShortcut}=require('./startup.cjs');
 const {createChallengeVerifier,createTrustStore}=require('./trust.cjs');
 const challenges=createChallengeVerifier();
+const RESUME_MS=5*60*1000;
 let trust,verifiedPeer=null,approvedPeer=null,rememberApproved=false,activePeer=null,pausedUntil=0,pauseTimer;
 let applyingUpdate=false,win,helper,approvedUntil=0,prepareUntil=0,approvedBounds=null,active=false,starting=false,generation=0,lease,rateTime=0,count=0;
 const local=e=>win&&!win.isDestroyed()&&e.sender===win.webContents&&e.senderFrame===win.webContents.mainFrame;
@@ -39,7 +40,7 @@ app.whenReady().then(async()=>{
   ipcMain.handle('control:prepare',e=>{if(!local(e)||active||starting||applyingUpdate||!verifiedPeer||Date.now()>=verifiedPeer.expires)return false;prepareUntil=Date.now()+10000;return true});
   ses.setDisplayMediaRequestHandler(async(req,callback)=>{
     approvedUntil=0;
-    if(req.frame!==wc.mainFrame||!req.userGesture||!req.videoRequested||req.audioRequested||active||applyingUpdate)return callback(null);
+    if(req.frame!==wc.mainFrame||!req.userGesture||!req.videoRequested||active||applyingUpdate)return callback(null);
     const nonce=generation,control=Date.now()<prepareUntil&&verifiedPeer&&Date.now()<verifiedPeer.expires,person=control?verifiedPeer:null;prepareUntil=0;approvedBounds=null;approvedPeer=null;rememberApproved=false;
     try{
       const sources=await desktopCapturer.getSources({types:['screen'],thumbnailSize:{width:0,height:0}});
@@ -47,7 +48,7 @@ app.whenReady().then(async()=>{
       if(!displays.length||nonce!==generation||!win||win.isDestroyed())return callback(null);
       const primary=screen.getPrimaryDisplay().id;
       const labels=displays.map(({display:d},i)=>(control?'Control ':'Share ')+(d.label||'Display '+(i+1))+(d.id===primary?' (primary)':'')+' · '+d.size.width+'×'+d.size.height);
-      const result=await dialog.showMessageBox(win,{type:'warning',title:control?'Allow remote control?':'Share a display?',message:control?'Select a display to share and allow the verified device to use your keyboard and mouse.':'Choose the Windows display to share with the paired device.',detail:control?'Verified device '+person.locator+'\nFingerprint: '+person.fingerprint+'\nStay at this PC. Stop with Ctrl+Shift+F12. A disconnected session may resume for 20 seconds from this verified device. New sessions require local approval.':'Only approve a request you expect. No audio is captured.',...(control?{checkboxLabel:'Remember this verified device in Windows',checkboxChecked:true}:{}),buttons:['Cancel',...labels],defaultId:0,cancelId:0});
+      const result=await dialog.showMessageBox(win,{type:'warning',title:control?'Allow remote control?':'Share a display?',message:control?'Select a display to share and allow the verified device to use your keyboard and mouse.':'Choose the Windows display to share with the paired device.',detail:(control?'Verified device '+person.locator+'\nFingerprint: '+person.fingerprint+'\nStay at this PC. Stop with Ctrl+Shift+F12. A disconnected session may resume for five minutes from this verified device, within the original 30 minute session. New sessions require local approval.':'Only approve a request you expect.')+(req.audioRequested&&process.platform==='win32'?'\nSystem sound will also be shared (all Windows playback audio, not the microphone).':'\nNo audio will be captured.'),...(control?{checkboxLabel:'Remember this verified device in Windows',checkboxChecked:true}:{}),buttons:['Cancel',...labels],defaultId:0,cancelId:0});
       const selected=displays[result.response-1];
       if(!selected||nonce!==generation||!win||win.isDestroyed())return callback(null);
       if(control){
@@ -55,7 +56,7 @@ app.whenReady().then(async()=>{
         if(!bounds||![bounds.x,bounds.y,bounds.width,bounds.height].every(Number.isInteger)||bounds.width<=0||bounds.height<=0)return callback(null);
         approvedBounds=bounds;approvedUntil=Date.now()+30000;approvedPeer=person;rememberApproved=result.checkboxChecked===true;
       }
-      callback({video:selected.source});
+      callback({video:selected.source,...(req.audioRequested&&process.platform==='win32'?{audio:'loopback'}:{})});
     }catch{callback(null)}
   });
   // Stop on display changes rather than risking sending clicks to another monitor.
@@ -82,10 +83,10 @@ app.whenReady().then(async()=>{
   });
   ipcMain.on('control:pause',e=>{
     if(!local(e)||!active||!helper||pausedUntil)return;
-    pausedUntil=Date.now()+20000;verifiedPeer=null;challenges.clear();
+    pausedUntil=Date.now()+RESUME_MS;verifiedPeer=null;challenges.clear();
     try{helper.stdin.write(JSON.stringify({type:'release'})+'\n')}catch{stop();return;}
     win.setTitle('CONTROL PAUSED — Ctrl+Shift+F12 to stop');
-    pauseTimer=setTimeout(()=>stop(),20000);
+    pauseTimer=setTimeout(()=>stop(),RESUME_MS);
   });
   ipcMain.handle('control:resume',e=>{
     if(!local(e)||!active||!helper||!pausedUntil||Date.now()>=pausedUntil||!verifiedPeer||Date.now()>=verifiedPeer.expires||verifiedPeer.key!==activePeer?.key||verifiedPeer.locator!==activePeer?.locator)return false;
