@@ -28,7 +28,7 @@ class Wire extends Events{
 }
 class Media extends Events{
   constructor(peer,metadata){super();this.peer=peer;this.metadata=metadata}
-  answer(){later(()=>this.emit('stream',this.stream))}
+  answer(stream,options){assert.equal(typeof options?.sdpTransform,'function');later(()=>this.emit('stream',this.stream))}
   close(){if(this.closed)return;this.closed=true;this.emit('close');this.other.closed=true;this.other.emit('close')}
 }
 class Peer extends Events{
@@ -46,6 +46,7 @@ class Peer extends Events{
     return outbound;
   }
   call(target,stream,options){
+    assert.equal(typeof options.sdpTransform,'function');
     const outbound=new Media(target,options.metadata),inbound=new Media(this.id,options.metadata);
     outbound.other=inbound;inbound.other=outbound;inbound.stream=stream;later(()=>peers.get(target).emit('call',inbound));return outbound;
   }
@@ -171,7 +172,7 @@ const view=d=>d.element('contacts').children[0].children[1].onclick();
   click(a,'remote-escape');await until(()=>b.inputs.length===15);
   const video=a.element('screen');
   const canvas=a.element('desktop');
-  const beforeDraw=a.draws();a.tickVideoFrame();assert.equal(a.draws(),beforeDraw+1);assert.equal(canvas.width,1920);assert.equal(canvas.height,1080);
+  const beforeDraw=a.draws();a.tickVideoFrame();assert.equal(a.draws(),beforeDraw+1);assert.equal(canvas.width,1920);assert.equal(canvas.height,1080);assert.equal(a.element('stream-resolution').textContent,'Video: 1920×1080');
   a.tickFrame();assert.equal(a.draws(),beforeDraw+1);
   video.currentTime+=1/60;a.tickVideoFrame();assert.equal(a.draws(),beforeDraw+2);
   assert.equal(a.pendingFrames(),1);assert.equal(a.pendingVideoFrames(),1);

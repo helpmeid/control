@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Control</title>
-<link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAAD1UlEQVR4nO2dMXLbMBBFvzK+mA/hzm59i6RIbuHW7nwIH00pMhw7FgEuQBAgdt8rNRqSwn9YAKQESQAAABCRy4iTvrxfryPOOwPPD5eumXQ5GYHXc7QQhx6c4NtxlAjND0rox9NShh+tDiQRfi9atnMTk0ov6M+v+xandcnP3x9F799bDXYLYA2f0MuxyrBHgl0CbIVP6O3YkqFWgmoBcuET/HHkRKiRoGoSSPjjyLVvzeSwWADCH09LCYpKRurgBD+O1JBgHQ7MFYDwz0mq/a2VwCQA4Z+bPRI0vRMI87EpAL1/DmqrQFYAwp+LGgmKhwDCPzel+TAHCE5SgLWyQe+fg7WcUsMAFSA4qwLwxQ6frOVqrgCU/7mw5sUQEBwECM6NAMz+/WBZDdx1u5oEr29lX4L0yNPjuA42TACC/2RpixEidBeA4NOMEKHrJJDwbfRsJ1YBwekmAL2/jF7tRQUITpdJ4JbNI5dBo8m1zevbx+FtM7wCRA5fGv/5hwsAY0GA4CBAcBAgOAgQHAQIDgIEBwGCgwDBQYDgIEBwXAlQuskiOBJgCR8JynAhwPfQkcDO9AKkwkYCG9MLkPvRChJsM70AEhLswYUAEj9fq8WNAFJaAqpAGlcCSEhQijsBJCQowaUAOZDgf9wKwMrAhlsBJCSw4FoAieXhFu4FoKfncS1ALnwqwz/cCkD4NlwKQPh23AlA+GW4EoDwy3EjAOHX4UIAwq9n+E6he2kd/p77BjPKNn0FSDX6jGGMYHoBpNuwCd+OCwGkz9AJvww3AkiEX8PwSWCPvfBK6C3R6B1Uuwjw9Hi/uSEi3NKjY7gaAqCcbgKcqczPQK/2ogIEp6sAVAEbPdup+ypg+XBM/G4J8Z9BC4jwSch/DVsY8eFz0kUbppgEBgcBgoMAwUGA4CBAcBAgOAgQHAQIDgIEBwGCgwDBGf4sYA9HPEjac8wZnyNQAYKDAMG5EeD54XL5/hr77MzJWm7f86UCBAcBgmMWgGFgLqx5rS4Dnx8ul5f367XpFR3AjMuukazN7xgCgpMUgNXAvFhm/wtUgOAUC0AVODel+WQFSJUNJDgnqVxSOUqGCoAEc1ATvsQcIDwmAagC56a290sFFQAJzsme8CXJ9Kav5O4QsktXP3Idzxq+VDEHyB2catCHVuFLlZNAJBhHy/CliiHgK1sPjBgS2rHVsWrCl3YKIG1LsIAM5ViraW34UgMBJLsEC8iQpnQI3RO+1EiAhRm+Q+CFvcEvNL0T2OqiIE/Ldj40MCpCO47qXF16LCLUc3RVHVKyESINwygAAHTiLwe8e4hlCHbUAAAAAElFTkSuQmCC">
+<link id="control-favicon" rel="icon" type="image/png" sizes="128x128" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAAD1UlEQVR4nO2dMXLbMBBFvzK+mA/hzm59i6RIbuHW7nwIH00pMhw7FgEuQBAgdt8rNRqSwn9YAKQESQAAABCRy4iTvrxfryPOOwPPD5eumXQ5GYHXc7QQhx6c4NtxlAjND0rox9NShh+tDiQRfi9atnMTk0ov6M+v+xandcnP3x9F799bDXYLYA2f0MuxyrBHgl0CbIVP6O3YkqFWgmoBcuET/HHkRKiRoGoSSPjjyLVvzeSwWADCH09LCYpKRurgBD+O1JBgHQ7MFYDwz0mq/a2VwCQA4Z+bPRI0vRMI87EpAL1/DmqrQFYAwp+LGgmKhwDCPzel+TAHCE5SgLWyQe+fg7WcUsMAFSA4qwLwxQ6frOVqrgCU/7mw5sUQEBwECM6NAMz+/WBZDdx1u5oEr29lX4L0yNPjuA42TACC/2RpixEidBeA4NOMEKHrJJDwbfRsJ1YBwekmAL2/jF7tRQUITpdJ4JbNI5dBo8m1zevbx+FtM7wCRA5fGv/5hwsAY0GA4CBAcBAgOAgQHAQIDgIEBwGCgwDBQYDgIEBwXAlQuskiOBJgCR8JynAhwPfQkcDO9AKkwkYCG9MLkPvRChJsM70AEhLswYUAEj9fq8WNAFJaAqpAGlcCSEhQijsBJCQowaUAOZDgf9wKwMrAhlsBJCSw4FoAieXhFu4FoKfncS1ALnwqwz/cCkD4NlwKQPh23AlA+GW4EoDwy3EjAOHX4UIAwq9n+E6he2kd/p77BjPKNn0FSDX6jGGMYHoBpNuwCd+OCwGkz9AJvww3AkiEX8PwSWCPvfBK6C3R6B1Uuwjw9Hi/uSEi3NKjY7gaAqCcbgKcqczPQK/2ogIEp6sAVAEbPdup+ypg+XBM/G4J8Z9BC4jwSch/DVsY8eFz0kUbppgEBgcBgoMAwUGA4CBAcBAgOAgQHAQIDgIEBwGCgwDBGf4sYA9HPEjac8wZnyNQAYKDAMG5EeD54XL5/hr77MzJWm7f86UCBAcBgmMWgGFgLqx5rS4Dnx8ul5f367XpFR3AjMuukazN7xgCgpMUgNXAvFhm/wtUgOAUC0AVODel+WQFSJUNJDgnqVxSOUqGCoAEc1ATvsQcIDwmAagC56a290sFFQAJzsme8CXJ9Kav5O4QsktXP3Idzxq+VDEHyB2catCHVuFLlZNAJBhHy/CliiHgK1sPjBgS2rHVsWrCl3YKIG1LsIAM5ViraW34UgMBJLsEC8iQpnQI3RO+1EiAhRm+Q+CFvcEvNL0T2OqiIE/Ldj40MCpCO47qXF16LCLUc3RVHVKyESINwygAAHTiLwe8e4hlCHbUAAAAAElFTkSuQmCC">
+<link rel="shortcut icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAAD1UlEQVR4nO2dMXLbMBBFvzK+mA/hzm59i6RIbuHW7nwIH00pMhw7FgEuQBAgdt8rNRqSwn9YAKQESQAAABCRy4iTvrxfryPOOwPPD5eumXQ5GYHXc7QQhx6c4NtxlAjND0rox9NShh+tDiQRfi9atnMTk0ov6M+v+xandcnP3x9F799bDXYLYA2f0MuxyrBHgl0CbIVP6O3YkqFWgmoBcuET/HHkRKiRoGoSSPjjyLVvzeSwWADCH09LCYpKRurgBD+O1JBgHQ7MFYDwz0mq/a2VwCQA4Z+bPRI0vRMI87EpAL1/DmqrQFYAwp+LGgmKhwDCPzel+TAHCE5SgLWyQe+fg7WcUsMAFSA4qwLwxQ6frOVqrgCU/7mw5sUQEBwECM6NAMz+/WBZDdx1u5oEr29lX4L0yNPjuA42TACC/2RpixEidBeA4NOMEKHrJJDwbfRsJ1YBwekmAL2/jF7tRQUITpdJ4JbNI5dBo8m1zevbx+FtM7wCRA5fGv/5hwsAY0GA4CBAcBAgOAgQHAQIDgIEBwGCgwDBQYDgIEBwXAlQuskiOBJgCR8JynAhwPfQkcDO9AKkwkYCG9MLkPvRChJsM70AEhLswYUAEj9fq8WNAFJaAqpAGlcCSEhQijsBJCQowaUAOZDgf9wKwMrAhlsBJCSw4FoAieXhFu4FoKfncS1ALnwqwz/cCkD4NlwKQPh23AlA+GW4EoDwy3EjAOHX4UIAwq9n+E6he2kd/p77BjPKNn0FSDX6jGGMYHoBpNuwCd+OCwGkz9AJvww3AkiEX8PwSWCPvfBK6C3R6B1Uuwjw9Hi/uSEi3NKjY7gaAqCcbgKcqczPQK/2ogIEp6sAVAEbPdup+ypg+XBM/G4J8Z9BC4jwSch/DVsY8eFz0kUbppgEBgcBgoMAwUGA4CBAcBAgOAgQHAQIDgIEBwGCgwDBGf4sYA9HPEjac8wZnyNQAYKDAMG5EeD54XL5/hr77MzJWm7f86UCBAcBgmMWgGFgLqx5rS4Dnx8ul5f367XpFR3AjMuukazN7xgCgpMUgNXAvFhm/wtUgOAUC0AVODel+WQFSJUNJDgnqVxSOUqGCoAEc1ATvsQcIDwmAagC56a290sFFQAJzsme8CXJ9Kav5O4QsktXP3Idzxq+VDEHyB2catCHVuFLlZNAJBhHy/CliiHgK1sPjBgS2rHVsWrCl3YKIG1LsIAM5ViraW34UgMBJLsEC8iQpnQI3RO+1EiAhRm+Q+CFvcEvNL0T2OqiIE/Ldj40MCpCO47qXF16LCLUc3RVHVKyESINwygAAHTiLwe8e4hlCHbUAAAAAElFTkSuQmCC">
 <style>
 :root{color-scheme:dark;font:15px/1.5 system-ui,sans-serif;background:#0d1119;color:#e9eef7;--muted:#a1aec3;--line:#2b374a;--accent:#9aabff}
 *{box-sizing:border-box} [hidden]{display:none!important}
@@ -89,7 +90,7 @@ a{color:#b3c0ff} .remote-actions{margin-top:16px}
 <div id="viewer-status" hidden><strong>Reconnecting to your PC…</strong><span class="muted">Waiting for the approved session.</span><button id="cancel-reconnect" type="button">Cancel</button></div>
 <button id="tool-handle" type="button" aria-expanded="false" title="Show viewer controls">⌄ Control</button>
 <div id="viewer-toolbar">
-<div class="row" id="view-tools" hidden><button id="fullscreen" type="button">Fullscreen</button><button id="popout" type="button" hidden>Pop out</button><button id="sound" type="button" hidden>Enable sound</button><span id="sound-status"></span><span id="viewer-remaining" hidden title="Approved session time left"></span><button id="viewer-end" type="button">End session</button><span id="latency" class="muted" hidden>Round-trip latency: measuring…</span></div>
+<div class="row" id="view-tools" hidden><button id="fullscreen" type="button">Fullscreen</button><button id="popout" type="button" hidden>Pop out</button><button id="sound" type="button" hidden>Enable sound</button><span id="sound-status"></span><span id="stream-resolution" class="muted" title="Current received video resolution"></span><span id="viewer-remaining" hidden title="Approved session time left"></span><button id="viewer-end" type="button">End session</button><span id="latency" class="muted" hidden>Round-trip latency: measuring…</span></div>
 <div class="row" id="control-tools" hidden><button id="control-focus" type="button">Release keyboard and mouse</button><button id="mouse-lock" type="button" aria-pressed="false">Game mouse: off</button><button id="remote-escape" type="button" title="Send Escape to the PC">Esc</button><button id="remote-windows" type="button" title="Send Windows key to the PC">Windows</button><button id="f-shortcuts" type="button" aria-pressed="true">F shortcuts: on</button><span class="muted">Esc releases local input. Use the Esc button to send it remotely. F + 1–9, 0, −, = sends F1–F12.</span></div>
 </div>
 </div>
@@ -101,7 +102,7 @@ a{color:#b3c0ff} .remote-actions{margin-top:16px}
 </section>
 <p id="message" role="status"></p><button id="resume-here" type="button" hidden>Resume in this tab</button>
 </main>
-<footer><span id="version">Control · v3.10.0</span><span>Peer-to-peer screen sharing &amp; control</span></footer>
+<footer><span id="version">Control · v3.11.0</span><span>Peer-to-peer screen sharing &amp; control</span></footer>
 <script type="module">
 const $=id=>document.getElementById(id);
 const nativeHost=window.controlHost; const inputTypes=new Set(['move','button','relative','relative-button','wheel','key','release']);
@@ -342,7 +343,7 @@ async function handle(s,d){
       const resumed=await nativeHost.resume();if(!resumed){if(current===s)finish('Reconnection not authorized.');return;}
       if(current!==s)return;setLeaseFromHost(s,resumed);
       s.previous=null;s.phase='sharing';s.capture?.getTracks().forEach(t=>{t.enabled=true});monitorControl(s);
-      watchMedia(s,peer.call(peerId(s.person.locator),s.capture,{metadata:{token:s.token}}));tuneSender(s.media);
+      watchMedia(s,peer.call(peerId(s.person.locator),s.capture,{metadata:{token:s.token},sdpTransform:videoStartSdp}));tuneSender(s.media);
       clearTimeout(s.timer);describe(s,'Your PC is being controlled by '+s.person.name+'.','','Stop control');return;
     }
     s.phase='approval';
@@ -386,17 +387,52 @@ $('accept').onclick=async()=>{
     if(s.purpose==='control'){const approved=nativeHost&&await nativeHost.start();if(!approved){stream.getTracks().forEach(t=>t.stop());return finish('Native control approval was not granted.');}if(current!==s){nativeHost.stop();return;}s.controlActive=true;setLeaseFromHost(s,approved);}
     stream.getVideoTracks()[0].addEventListener('ended',()=>{if(current?.capture===stream)finish('You stopped sharing.')});
     s.phase='sharing';updateLeaseUI();
-    watchMedia(s,peer.call(peerId(s.person.locator),stream,{metadata:{token:s.token}}));
-    if(s.purpose==='control'){tuneSender(s.media);monitorControl(s);}
+    watchMedia(s,peer.call(peerId(s.person.locator),stream,{metadata:{token:s.token},sdpTransform:videoStartSdp}));
+    tuneSender(s.media);if(s.purpose==='control')monitorControl(s);
     clearTimeout(s.timer);describe(s,(s.purpose==='control'?'Your PC is being controlled by ':'Sharing your screen with ')+s.person.name+'. '+(stream.getAudioTracks?.().length?'System sound is included.':'No sound track was shared.'),'',s.purpose==='control'?'Stop control':'Stop sharing');
   }catch{if(current===s)finish('Screen sharing canceled or unavailable.')}
 };
 $('end').onclick=()=>finish(current?.phase==='complete'?'Device paired.':'Connection ended.');
+// Chromium's video encoder supports a non-binding initial bitrate hint in SDP.
+// Apply it to primary video codecs only, in both offer and answer. Do not set a
+// minimum bitrate: congestion control remains free to reduce quality on slow links.
+function videoStartSdp(sdp){
+  if(typeof sdp!=='string')return sdp;
+  const eol=sdp.includes('\r\n')?'\r\n':'\n';
+  return sdp.split(/(?=^m=)/m).map(section=>{
+    if(!section.startsWith('m=video '))return section;
+    const lines=section.split(eol),payloads=new Set(lines[0].trim().split(/\s+/).slice(3));
+    const codecs=lines.map(line=>line.match(/^a=rtpmap:(\d+) (VP8|VP9|H264|H265|AV1|AV1X)\//i)).filter(m=>m&&payloads.has(m[1]));
+    for(const codec of codecs){
+      const id=codec[1],prefix='a=fmtp:'+id;
+      const index=lines.findIndex(line=>line===prefix||line.startsWith(prefix+' '));
+      const old=index<0?'':lines[index].slice(prefix.length).trim();
+      const params=old.split(';').map(value=>value.trim()).filter(Boolean);
+      if(!params.some(value=>/^x-google-start-bitrate=/i.test(value))){
+        const max=params.find(value=>/^x-google-max-bitrate=\d+$/i.test(value));
+        const startup=max?Math.min(2000,Number(max.split('=')[1])):2000;
+        if(startup>0)params.push('x-google-start-bitrate='+startup);
+      }
+      // Preserve all existing codec parameters and leave repair/audio/data untouched.
+      if(index>=0)lines[index]=prefix+(params.length?' '+params.join(';'):'');
+      else if(params.length)lines.splice(lines.findIndex(line=>line.startsWith('a=rtpmap:'+id+' '))+1,0,prefix+' '+params.join(';'));
+    }
+    return lines.join(eol);
+  }).join('');
+}
 function tuneSender(media){
+  const busy=new WeakSet();
   const tune=()=>{
     for(const sender of media?.peerConnection?.getSenders?.()||[]){
-      if(sender.track?.kind!=='video')continue;
-      try{const p=sender.getParameters();if(!p.encodings?.length)continue;p.degradationPreference='maintain-framerate';p.encodings[0].maxBitrate=2500000;p.encodings[0].maxFramerate=60;sender.setParameters(p).catch(()=>{});}catch{}
+      if(sender.track?.kind!=='video'||busy.has(sender))continue;
+      try{
+        const p=sender.getParameters();if(!p.encodings?.length)continue;
+        // Allow higher quality when the connection can support it. Prefer a
+        // balance of sharpness and smoothness rather than dropping resolution first.
+        if(p.degradationPreference==='balanced'&&p.encodings[0].maxBitrate===4500000&&p.encodings[0].maxFramerate===60)continue;
+        p.degradationPreference='balanced';p.encodings[0].maxBitrate=4500000;p.encodings[0].maxFramerate=60;
+        busy.add(sender);Promise.resolve(sender.setParameters(p)).catch(()=>{}).finally(()=>busy.delete(sender));
+      }catch{busy.delete(sender);}
     }
   };
   tune();media?.peerConnection?.addEventListener?.('connectionstatechange',tune);media?.peerConnection?.addEventListener?.('signalingstatechange',tune);
@@ -525,7 +561,7 @@ function startPeer(){
       }else {s.phase='viewing';surface.hidden=true;}
       checkSessionTransport(s);
     });
-    media.answer();
+    media.answer(undefined,{sdpTransform:videoStartSdp});
   });
 }
 async function setup(){
@@ -637,14 +673,14 @@ function stopDesktop(){
   if(renderId!==null)cancelAnimationFrame(renderId);
   if(videoFrameId!==null)video.cancelVideoFrameCallback?.(videoFrameId);
   renderId=null;videoFrameId=null;desktopStream=null;desktopPainted=false;video.srcObject=null;audio.srcObject=null;soundBlocked=false;updateSound();
-  desktop.width=960;desktop.height=540; // Clear the previous desktop frame on disconnect.
+  desktop.width=960;desktop.height=540;$('stream-resolution').textContent=''; // Clear the previous desktop frame on disconnect.
 }
 function startDesktop(stream){
   stopDesktop();
   const ctx=desktop.getContext('2d',{alpha:false,desynchronized:true});
   if(!ctx)return false;
   const generation=renderGeneration;
-  desktopStream=stream;video.srcObject=stream;attachAudio(stream);
+  desktopStream=stream;video.srcObject=stream;$('stream-resolution').textContent='Video: connecting…';attachAudio(stream);
   stream.addEventListener?.('addtrack',()=>attachAudio(stream));stream.addEventListener?.('removetrack',()=>attachAudio(stream));
   let lastTime=-1,lastFrames=-1,lastVideoCallback=-Infinity;
   const live=()=>generation===renderGeneration&&desktopStream===stream;
@@ -656,6 +692,7 @@ function startDesktop(stream){
       const frames=video.getVideoPlaybackQuality?.().totalVideoFrames??-1;
       const resized=desktop.width!==w||desktop.height!==h;
       if(resized){desktop.width=w;desktop.height=h;desktopPainted=false;}
+      if(resized||!desktopPainted)$('stream-resolution').textContent='Video: '+w+'×'+h;
       if(force||!desktopPainted||lastTime!==video.currentTime||lastFrames!==frames){
         try{
           ctx.drawImage(video,0,0,w,h);

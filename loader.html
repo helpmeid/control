@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Control Loader</title>
+  <title>Control</title>
+  <link id="control-favicon" rel="icon" type="image/png" sizes="128x128" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAAD1UlEQVR4nO2dMXLbMBBFvzK+mA/hzm59i6RIbuHW7nwIH00pMhw7FgEuQBAgdt8rNRqSwn9YAKQESQAAABCRy4iTvrxfryPOOwPPD5eumXQ5GYHXc7QQhx6c4NtxlAjND0rox9NShh+tDiQRfi9atnMTk0ov6M+v+xandcnP3x9F799bDXYLYA2f0MuxyrBHgl0CbIVP6O3YkqFWgmoBcuET/HHkRKiRoGoSSPjjyLVvzeSwWADCH09LCYpKRurgBD+O1JBgHQ7MFYDwz0mq/a2VwCQA4Z+bPRI0vRMI87EpAL1/DmqrQFYAwp+LGgmKhwDCPzel+TAHCE5SgLWyQe+fg7WcUsMAFSA4qwLwxQ6frOVqrgCU/7mw5sUQEBwECM6NAMz+/WBZDdx1u5oEr29lX4L0yNPjuA42TACC/2RpixEidBeA4NOMEKHrJJDwbfRsJ1YBwekmAL2/jF7tRQUITpdJ4JbNI5dBo8m1zevbx+FtM7wCRA5fGv/5hwsAY0GA4CBAcBAgOAgQHAQIDgIEBwGCgwDBQYDgIEBwXAlQuskiOBJgCR8JynAhwPfQkcDO9AKkwkYCG9MLkPvRChJsM70AEhLswYUAEj9fq8WNAFJaAqpAGlcCSEhQijsBJCQowaUAOZDgf9wKwMrAhlsBJCSw4FoAieXhFu4FoKfncS1ALnwqwz/cCkD4NlwKQPh23AlA+GW4EoDwy3EjAOHX4UIAwq9n+E6he2kd/p77BjPKNn0FSDX6jGGMYHoBpNuwCd+OCwGkz9AJvww3AkiEX8PwSWCPvfBK6C3R6B1Uuwjw9Hi/uSEi3NKjY7gaAqCcbgKcqczPQK/2ogIEp6sAVAEbPdup+ypg+XBM/G4J8Z9BC4jwSch/DVsY8eFz0kUbppgEBgcBgoMAwUGA4CBAcBAgOAgQHAQIDgIEBwGCgwDBGf4sYA9HPEjac8wZnyNQAYKDAMG5EeD54XL5/hr77MzJWm7f86UCBAcBgmMWgGFgLqx5rS4Dnx8ul5f367XpFR3AjMuukazN7xgCgpMUgNXAvFhm/wtUgOAUC0AVODel+WQFSJUNJDgnqVxSOUqGCoAEc1ATvsQcIDwmAagC56a290sFFQAJzsme8CXJ9Kav5O4QsktXP3Idzxq+VDEHyB2catCHVuFLlZNAJBhHy/CliiHgK1sPjBgS2rHVsWrCl3YKIG1LsIAM5ViraW34UgMBJLsEC8iQpnQI3RO+1EiAhRm+Q+CFvcEvNL0T2OqiIE/Ldj40MCpCO47qXF16LCLUc3RVHVKyESINwygAAHTiLwe8e4hlCHbUAAAAAElFTkSuQmCC">
+  <link rel="shortcut icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAAD1UlEQVR4nO2dMXLbMBBFvzK+mA/hzm59i6RIbuHW7nwIH00pMhw7FgEuQBAgdt8rNRqSwn9YAKQESQAAABCRy4iTvrxfryPOOwPPD5eumXQ5GYHXc7QQhx6c4NtxlAjND0rox9NShh+tDiQRfi9atnMTk0ov6M+v+xandcnP3x9F799bDXYLYA2f0MuxyrBHgl0CbIVP6O3YkqFWgmoBcuET/HHkRKiRoGoSSPjjyLVvzeSwWADCH09LCYpKRurgBD+O1JBgHQ7MFYDwz0mq/a2VwCQA4Z+bPRI0vRMI87EpAL1/DmqrQFYAwp+LGgmKhwDCPzel+TAHCE5SgLWyQe+fg7WcUsMAFSA4qwLwxQ6frOVqrgCU/7mw5sUQEBwECM6NAMz+/WBZDdx1u5oEr29lX4L0yNPjuA42TACC/2RpixEidBeA4NOMEKHrJJDwbfRsJ1YBwekmAL2/jF7tRQUITpdJ4JbNI5dBo8m1zevbx+FtM7wCRA5fGv/5hwsAY0GA4CBAcBAgOAgQHAQIDgIEBwGCgwDBQYDgIEBwXAlQuskiOBJgCR8JynAhwPfQkcDO9AKkwkYCG9MLkPvRChJsM70AEhLswYUAEj9fq8WNAFJaAqpAGlcCSEhQijsBJCQowaUAOZDgf9wKwMrAhlsBJCSw4FoAieXhFu4FoKfncS1ALnwqwz/cCkD4NlwKQPh23AlA+GW4EoDwy3EjAOHX4UIAwq9n+E6he2kd/p77BjPKNn0FSDX6jGGMYHoBpNuwCd+OCwGkz9AJvww3AkiEX8PwSWCPvfBK6C3R6B1Uuwjw9Hi/uSEi3NKjY7gaAqCcbgKcqczPQK/2ogIEp6sAVAEbPdup+ypg+XBM/G4J8Z9BC4jwSch/DVsY8eFz0kUbppgEBgcBgoMAwUGA4CBAcBAgOAgQHAQIDgIEBwGCgwDBGf4sYA9HPEjac8wZnyNQAYKDAMG5EeD54XL5/hr77MzJWm7f86UCBAcBgmMWgGFgLqx5rS4Dnx8ul5f367XpFR3AjMuukazN7xgCgpMUgNXAvFhm/wtUgOAUC0AVODel+WQFSJUNJDgnqVxSOUqGCoAEc1ATvsQcIDwmAagC56a290sFFQAJzsme8CXJ9Kav5O4QsktXP3Idzxq+VDEHyB2catCHVuFLlZNAJBhHy/CliiHgK1sPjBgS2rHVsWrCl3YKIG1LsIAM5ViraW34UgMBJLsEC8iQpnQI3RO+1EiAhRm+Q+CFvcEvNL0T2OqiIE/Ldj40MCpCO47qXF16LCLUc3RVHVKyESINwygAAHTiLwe8e4hlCHbUAAAAAElFTkSuQmCC">
   <style>
     :root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #101419; color: #edf2f7; }
     body { max-width: 32rem; margin: 12vh auto; padding: 0 1rem; }
@@ -22,6 +24,7 @@
     (() => {
       const root = 'https://raw.githubusercontent.com/helpmeid/control/';
       const cacheKey = 'control-loader-cache-v3';
+      const favicon = document.getElementById('control-favicon').href;
       const status = document.getElementById('status');
       const retry = document.getElementById('retry');
       const inline = code => code.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');
@@ -90,6 +93,11 @@
         document.open();
         document.write(html);
         document.close();
+        if (!document.querySelector('link[rel~="icon"]')) {
+          const icon = document.createElement('link');
+          icon.rel = 'icon'; icon.type = 'image/png'; icon.setAttribute('sizes','128x128'); icon.href = favicon;
+          document.head.appendChild(icon);
+        }
         if (saved) {
           const warning = document.createElement('p');
           warning.setAttribute('role', 'status');
