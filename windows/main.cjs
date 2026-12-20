@@ -1,6 +1,7 @@
 const {app,BrowserWindow,ipcMain,desktopCapturer,dialog,screen,globalShortcut,Menu,net,shell,safeStorage}=require('electron');
 const {spawn}=require('node:child_process');
 const path=require('node:path');
+const {createInterface}=require('node:readline');
 const {validate}=require('./input.cjs');
 const {createUpdateChecker,launchUpdateRunner}=require('./updates.cjs');
 const {startupShortcutPath,hasStartupShortcut,setStartupShortcut}=require('./startup.cjs');
@@ -69,8 +70,14 @@ app.whenReady().then(async()=>{
     try{
       if(nonce!==generation||!local(e)||!bounds||!person)return false;
       const exe=app.isPackaged?path.join(process.resourcesPath,'helper','ControlInput.exe'):path.join(__dirname,'publish','ControlInput.exe');
-      const child=spawn(exe,[bounds.x,bounds.y,bounds.width,bounds.height].map(String),{stdio:['pipe','ignore','ignore'],windowsHide:true,shell:false});
+      const child=spawn(exe,[bounds.x,bounds.y,bounds.width,bounds.height].map(String),{stdio:['pipe','pipe','ignore'],windowsHide:true,shell:false});
       helper=child;
+      const status=createInterface({input:child.stdout,crlfDelay:Infinity});
+      status.on('line',line=>{
+        if(helper!==child||!active||pausedUntil||!remainingSession(leaseEndsAt)||!win||win.isDestroyed())return;
+        if(line==='mouse-lock:1'||line==='mouse-lock:0')win.webContents.send('control:mouse-lock',line==='mouse-lock:1');
+      });
+      child.once('exit',()=>status.close());
       child.stdin.on('error',()=>{if(helper===child)stop()});
       child.on('exit',()=>{if(helper===child)stop()});
       await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});
@@ -142,3 +149,4 @@ app.whenReady().then(async()=>{
 });
 app.on('before-quit',()=>{stop(false);globalShortcut.unregisterAll()});
 app.on('window-all-closed',()=>app.quit());
+

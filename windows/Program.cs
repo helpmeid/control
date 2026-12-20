@@ -25,7 +25,41 @@ internal static class Program {
         Type=0,Data=new InputData { Mouse=new MouseInput { Flags=flags,Data=data,X=x,Y=y } }
     });
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+    [DllImport("user32.dll")] static extern bool GetClipCursor(out Rect rect);
+    [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CursorInfo info);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [StructLayout(LayoutKind.Sequential)]
+    struct Rect { public int Left,Top,Right,Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct CursorInfo { public uint Size,Flags; public IntPtr Handle; public int X,Y; }
     static System.Drawing.Rectangle selectedBounds;
+    // A best-effort game mouse hint, never a command to clip the Windows cursor.
+    // Only send a boolean, not foreground application names or coordinates.
+    static bool GameMouseLocked() {
+        var foreground=GetForegroundWindow();
+        if(foreground==IntPtr.Zero||Screen.FromHandle(foreground).Bounds!=selectedBounds)return false;
+        var info=new CursorInfo { Size=(uint)Marshal.SizeOf<CursorInfo>() };
+        if(!GetCursorInfo(ref info)||!selectedBounds.Contains(info.X,info.Y))return false;
+        if(!GetClipCursor(out var clip))return false;
+        var rectangle=System.Drawing.Rectangle.FromLTRB(clip.Left,clip.Top,clip.Right,clip.Bottom);
+        bool confined=rectangle.Width>0&&rectangle.Height>0&&rectangle!=SystemInformation.VirtualScreen&&selectedBounds.Contains(rectangle);
+        // CURSOR_SUPPRESSED (touch/pen) is not evidence of mouse-look.
+        bool hidden=info.Flags==0;
+        return confined||hidden;
+    }
+    static void WatchMouseLock() {
+        bool? candidate=null;
+        while(true) {
+            bool locked=false;
+            try { locked=GameMouseLocked(); } catch { }
+            // Two matching samples prevent flicker as games transition into menus.
+            if(candidate==locked) {
+                try { Console.WriteLine(locked?"mouse-lock:1":"mouse-lock:0"); } catch { return; }
+            }
+            candidate=locked;
+            Thread.Sleep(150);
+        }
+    }
     static readonly HashSet<byte> held=new();
     static readonly HashSet<int> buttons=new();
     static readonly uint[] downFlags={2,32,8},upFlags={4,64,16};
@@ -123,6 +157,7 @@ internal static class Program {
         if(args.Length!=4||!int.TryParse(args[0],out int x)||!int.TryParse(args[1],out int y)||!int.TryParse(args[2],out int w)||!int.TryParse(args[3],out int h)||w<=0||h<=0)return;
         selectedBounds=new System.Drawing.Rectangle(x,y,w,h);
         if(!Screen.AllScreens.Any(s=>s.Bounds==selectedBounds))return;
+        var watcher=new Thread(WatchMouseLock) { IsBackground=true };watcher.Start();
         try {
             string? line;
             while((line=Console.ReadLine())!=null) {
@@ -133,3 +168,4 @@ internal static class Program {
         } finally {Release();}
     }
 }
+

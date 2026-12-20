@@ -12,5 +12,7 @@ contextBridge.exposeInMainWorld('controlHost',Object.freeze({
   pause:()=>ipcRenderer.send('control:pause'),
   resume:()=>ipcRenderer.invoke('control:resume'),
   stop:()=>ipcRenderer.send('control:stop'),
+  onMouseLock:callback=>ipcRenderer.on('control:mouse-lock',(_event,value)=>callback(value)),
   onStop:callback=>ipcRenderer.on('control:stopped',()=>callback())
 }));
+

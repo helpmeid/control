@@ -33,6 +33,8 @@ button:hover:not(:disabled),a.action:hover{background:#354666} button:disabled{o
 #screen{position:absolute;width:1px;height:1px;left:0;top:0;opacity:0;pointer-events:none}
 #input-surface{position:absolute;inset:0;touch-action:none;outline:none;cursor:default}
 #view-tools,#control-tools{margin-top:8px}
+#mouse-settings{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#mouse-settings label{margin:0;display:flex;align-items:center;gap:6px} #auto-mouse-lock{width:auto} #mouse-sensitivity{width:105px;padding:0;accent-color:var(--accent)} #mouse-sensitivity-value{min-width:3.5em;font-variant-numeric:tabular-nums}
 #tool-handle{display:none}
 #player:fullscreen,body.popout #player:not([hidden]){position:fixed;inset:0;width:100%;height:100%;margin:0;padding:0;background:#070a10;z-index:100}
 #player:fullscreen #video-area,body.popout #player #video-area{position:absolute;inset:0;border-radius:0}
@@ -91,7 +93,7 @@ a{color:#b3c0ff} .remote-actions{margin-top:16px}
 <button id="tool-handle" type="button" aria-expanded="false" title="Show viewer controls">⌄ Control</button>
 <div id="viewer-toolbar">
 <div class="row" id="view-tools" hidden><button id="fullscreen" type="button">Fullscreen</button><button id="popout" type="button" hidden>Pop out</button><button id="sound" type="button" hidden>Enable sound</button><span id="sound-status"></span><span id="stream-resolution" class="muted" title="Current received video resolution"></span><span id="viewer-remaining" hidden title="Approved session time left"></span><button id="viewer-end" type="button">End session</button><span id="latency" class="muted" hidden>Round-trip latency: measuring…</span></div>
-<div class="row" id="control-tools" hidden><button id="control-focus" type="button">Release keyboard and mouse</button><button id="mouse-lock" type="button" aria-pressed="false">Game mouse: off</button><button id="remote-escape" type="button" title="Send Escape to the PC">Esc</button><button id="remote-windows" type="button" title="Send Windows key to the PC">Windows</button><button id="f-shortcuts" type="button" aria-pressed="true">F shortcuts: on</button><span class="muted">Esc releases local input. Use the Esc button to send it remotely. F + 1–9, 0, −, = sends F1–F12.</span></div>
+<div class="row" id="control-tools" hidden><button id="control-focus" type="button">Release keyboard and mouse</button><button id="mouse-lock" type="button" aria-pressed="false">Game mouse: off</button><button id="remote-escape" type="button" title="Send Escape to the PC">Esc</button><button id="remote-windows" type="button" title="Send Windows key to the PC (Ctrl + Alt + W)">Windows</button><button id="f-shortcuts" type="button" aria-pressed="true">F shortcuts: on</button><div id="mouse-settings"><label><input type="checkbox" id="auto-mouse-lock" checked> Auto game mouse</label><label for="mouse-sensitivity">Sensitivity <input type="range" id="mouse-sensitivity" min="25" max="300" step="5" value="100"><output id="mouse-sensitivity-value" for="mouse-sensitivity">100%</output></label></div><span class="muted" id="mouse-lock-status" role="status"></span><span class="muted">Ctrl + Alt + W sends Windows. Esc releases local input. F + 1–9, 0, −, = sends F1–F12.</span></div>
 </div>
 </div>
 <div class="row"><button id="accept" class="primary" type="button" hidden>Confirm fingerprint</button><button id="end" type="button">Cancel</button></div>
@@ -102,7 +104,7 @@ a{color:#b3c0ff} .remote-actions{margin-top:16px}
 </section>
 <p id="message" role="status"></p><button id="resume-here" type="button" hidden>Resume in this tab</button>
 </main>
-<footer><span id="version">Control · v3.12.0</span><span>Peer-to-peer screen sharing &amp; control</span></footer>
+<footer><span id="version">Control · v3.13.0</span><span>Peer-to-peer screen sharing &amp; control</span></footer>
 <script type="module">
 const $=id=>document.getElementById(id);
 const nativeHost=window.controlHost; const inputTypes=new Set(['move','button','relative','relative-button','wheel','key','release']);
@@ -375,6 +377,9 @@ async function handle(s,d){
   if(s.purpose==='control'&&s.role==='viewer'&&['requested','receiving'].includes(s.phase)&&d.type==='lease'){
     setLeaseFromHost(s,d);return;
   }
+  if(s.purpose==='control'&&s.role==='viewer'&&['receiving','controlling'].includes(s.phase)&&d.type==='mouse-lock'&&typeof d.locked==='boolean'){
+    const changed=s.remoteMouseLocked!==d.locked;s.remoteMouseLocked=d.locked;updateRemoteLock(changed);return;
+  }
   if(s.purpose==='control'&&s.role==='viewer'&&s.phase==='controlling'&&d.type==='pong'&&s.ping?.id===d.id){
     const ms=Math.round(performance.now()-s.ping.time); if(ms>=0){$('latency').textContent='Round-trip latency: '+ms+' ms';$('latency').classList.toggle('good',ms<50);$('latency').classList.toggle('slow',ms>=50);}s.ping=null;s.lastPong=Date.now();if(Number.isFinite(d.remainingMs)&&d.remainingMs>=0&&d.remainingMs<=MAX_LEASE_MS){const firstLease=!s.leaseEndsAt;s.leaseEndsAt=Date.now()+Math.max(0,d.remainingMs-(Math.max(0,ms)/2));updateLeaseUI();if(firstLease)storeResume(s);}if(Date.now()-(s.persistedAt||0)>5000)storeResume(s);return;
   }
@@ -505,7 +510,7 @@ function checkSessionTransport(s){
   const paused=!online()||states.some(state=>['disconnected','checking','failed','closed'].includes(state));
   if(paused&&!s.transportPaused){
     releaseInput();if(s.role==='sharer'&&s.controlActive)nativeHost?.input({type:'release'});
-    s.transportPaused=true;
+    s.transportPaused=true;s.remoteMouseLocked=false;updateLock();
     describe(s,'Connection interrupted. Waiting for the network to recover…','','End session');
   }else if(!paused&&s.transportPaused){
     s.transportPaused=false;
@@ -630,7 +635,7 @@ function startPeer(){
       if(desktopStream===stream){attachAudio(stream);return;}
       if(s.phase!=='receiving')return;
       clearTimeout(s.timer);if(!startDesktop(stream))return finish('The live desktop display is unavailable in this browser.');$('viewer-status').hidden=true;$('player').hidden=false;$('popout').hidden=s.purpose!=='control'||!!nativeHost;describe(s,'Viewing '+s.person.name+'’s screen.','','End session');$('view-tools').hidden=false;if(s.purpose==='control'){
-        s.phase='controlling';s.resumeToken=null;clearResume();storeResume(s);$('control-tools').hidden=false;surface.hidden=false;enableInput();
+        s.phase='controlling';s.resumeToken=null;clearResume();storeResume(s);$('control-tools').hidden=false;surface.hidden=false;enableInput();updateRemoteLock();
         $('latency').hidden=false;$('latency').textContent='Round-trip latency: measuring…';
         s.lastPong=Date.now();let id=0;const ping=()=>{if(current!==s)return;if(Date.now()-s.lastPong>10000){transportLost(s,'No heartbeat from the PC.');return;}if(s.ping&&performance.now()-s.ping.time<3000)return;if(s.ping)$('latency').textContent='Round-trip latency: no reply';s.ping={id:++id,time:performance.now()};send(s,{type:'ping',id});};ping();s.pingTimer=setInterval(ping,1000);
         tuneReceiver(media);
@@ -670,7 +675,13 @@ async function setup(){
   update();startPeer();refreshTrust();
 }
 let inputEnabled=false,lastMove=-Infinity,pendingMove=null,moveTimer=null,fHeld=false,fSent=false,fChord=false,fShortcuts=true;
-const chordKeys=new Map(),pressedKeys=new Set(),pointerButtons=new Set();
+const chordKeys=new Map(),pressedKeys=new Set(),pointerButtons=new Set(),suppressedModifiers=new Set();
+let windowsChord=false,lockSource=null,lockRequest=null,remainderX=0,remainderY=0;
+const mouseSensitivityKey='control-mouse-sensitivity',autoMouseKey='control-auto-game-mouse';
+function preference(name){try{return localStorage.getItem(name)}catch{return null}}
+function setPreference(name,value){try{localStorage.setItem(name,String(value))}catch{}}
+function sensitivity(value){const n=Number(value);return Number.isFinite(n)&&n>=25&&n<=300?n:100;}
+let mouseSensitivity=sensitivity(preference(mouseSensitivityKey)),autoMouse=preference(autoMouseKey)!=='false';
 const fMap={Digit1:'F1',Digit2:'F2',Digit3:'F3',Digit4:'F4',Digit5:'F5',Digit6:'F6',Digit7:'F7',Digit8:'F8',Digit9:'F9',Digit0:'F10',Minus:'F11',Equal:'F12'};
 const video=$('screen'),desktop=$('desktop'),player=$('player'),surface=$('input-surface'),audio=$('remote-audio');
 let soundMuted=false,soundBlocked=false;
@@ -804,23 +815,61 @@ function emitInput(event){if(inputEnabled&&isControlling())send(current,{type:'i
 function releaseInput(){
   cancelMove();lastMove=-Infinity;
   if(inputEnabled)emitInput({type:'release'});
-  inputEnabled=false;if(document.pointerLockElement===surface)document.exitPointerLock?.();fHeld=fSent=fChord=false;chordKeys.clear();pressedKeys.clear();pointerButtons.clear();
+  inputEnabled=false;lockRequest=null;lockSource=null;wasLocked=false;if(document.pointerLockElement===surface)document.exitPointerLock?.();fHeld=fSent=fChord=windowsChord=false;chordKeys.clear();pressedKeys.clear();pointerButtons.clear();suppressedModifiers.clear();remainderX=remainderY=0;
   $('control-focus').textContent='Enable keyboard and mouse';
 }
 function enableInput(){if(!isControlling())return;inputEnabled=true;$('control-focus').textContent='Release keyboard and mouse';surface.focus();}
 const locked=()=>document.pointerLockElement===surface;
-function updateLock(){const on=locked();$('mouse-lock').textContent='Game mouse: '+(on?'on':'off');$('mouse-lock').setAttribute('aria-pressed',String(on));}
+function updateLock(){
+  const on=locked();$('mouse-lock').textContent='Game mouse: '+(on?'on':'off');$('mouse-lock').setAttribute('aria-pressed',String(on));
+  $('mouse-lock-status').textContent=on?'Esc frees your mouse.':autoMouse&&current?.remoteMouseLocked?'Game mouse detected — click the desktop to lock.':'';
+}
+async function requestGameLock(source){
+  if(!isControlling()||!inputEnabled||locked()||lockRequest)return;
+  if(!surface.requestPointerLock){$('mouse-lock-status').textContent='Mouse lock is not available in this browser.';return;}
+  const request={source,session:current};lockRequest=request;
+  // A request must originate from a real user gesture or still-active browser activation.
+  try{await surface.requestPointerLock();}
+  catch{if(lockRequest===request){lockRequest=null;$('mouse-lock-status').textContent='Mouse lock was blocked. Click Game mouse to retry.';}}
+}
+function updateRemoteLock(changed=false){
+  if(changed&&autoMouse&&current?.remoteMouseLocked&&!locked())cancelMove();
+  if(!current?.remoteMouseLocked&&lockSource==='auto'&&locked()){
+    const wasEnabled=inputEnabled;releaseInput();if(wasEnabled)enableInput();
+  }
+  if(!current?.remoteMouseLocked&&lockRequest?.source==='auto')lockRequest=null;
+  updateLock();
+  if(changed&&autoMouse&&current?.remoteMouseLocked&&inputEnabled&&isControlling()&&document.activeElement===surface&&navigator.userActivation?.isActive&&!toolsOpen)requestGameLock('auto');
+}
+$('mouse-sensitivity').value=String(mouseSensitivity);
+$('mouse-sensitivity-value').textContent=mouseSensitivity+'%';
+$('mouse-sensitivity').oninput=()=>{
+  mouseSensitivity=sensitivity($('mouse-sensitivity').value);$('mouse-sensitivity-value').textContent=mouseSensitivity+'%';
+  setPreference(mouseSensitivityKey,mouseSensitivity);cancelMove();remainderX=remainderY=0;
+};
+$('auto-mouse-lock').checked=autoMouse;
+$('auto-mouse-lock').onchange=()=>{
+  autoMouse=$('auto-mouse-lock').checked;setPreference(autoMouseKey,autoMouse);
+  if(!autoMouse&&lockSource==='auto'&&locked())releaseInput();
+  if(!autoMouse&&lockRequest?.source==='auto')lockRequest=null;
+  updateLock();
+};
 $('mouse-lock').onpointerdown=e=>e.preventDefault();
 $('mouse-lock').onclick=async()=>{
   if(!isControlling())return;
   if(locked()){releaseInput();return;}
-  enableInput();
-  if(!surface.requestPointerLock){report('Mouse lock is not available in this browser.');return;}
-  try{await surface.requestPointerLock();}catch{report('Mouse lock was blocked. Click Game mouse again.');}
+  enableInput();await requestGameLock('manual');
 };
 let wasLocked=false;
-document.addEventListener('pointerlockchange',()=>{const on=locked();if(wasLocked&&!on)releaseInput();else if(on)cancelMove();wasLocked=on;updateLock();});
-document.addEventListener('pointerlockerror',()=>report('Mouse lock was blocked by your browser.'));
+document.addEventListener('pointerlockchange',()=>{
+  const on=locked(),request=lockRequest;lockRequest=null;
+  if(on){
+    if(!request||request.session!==current||!inputEnabled||!isControlling()||(request.source==='auto'&&(!autoMouse||!current.remoteMouseLocked))){document.exitPointerLock?.();return;}
+    lockSource=request.source;cancelMove();remainderX=remainderY=0;
+  }else if(wasLocked)releaseInput();
+  wasLocked=on;updateLock();
+});
+document.addEventListener('pointerlockerror',()=>{lockRequest=null;$('mouse-lock-status').textContent='Mouse lock was blocked. Click Game mouse to retry.';});
 $('control-focus').onclick=()=>{if(inputEnabled)return releaseInput();enableInput();};
 function tapRemote(code){if(!isControlling())return;enableInput();if(pressedKeys.has(code))return;key(code,true);key(code,false);}
 for(const [id,code] of [['remote-escape','Escape'],['remote-windows','MetaLeft']]){
@@ -875,11 +924,15 @@ function flushMove(){
 surface.onpointermove=e=>{
   if(!inputEnabled)return;
   if(locked()){
-    const dx=Math.round(e.movementX||0),dy=Math.round(e.movementY||0);
+    const scale=mouseSensitivity/100;
+    const rawX=(e.movementX||0)*scale+remainderX,rawY=(e.movementY||0)*scale+remainderY;
+    const dx=Math.trunc(rawX),dy=Math.trunc(rawY);remainderX=rawX-dx;remainderY=rawY-dy;
     if(!dx&&!dy)return;
     const previous=pendingMove?.point;
     pendingMove={point:{type:'relative',dx:Math.max(-8192,Math.min(8192,dx+(previous?.dx||0))),dy:Math.max(-8192,Math.min(8192,dy+(previous?.dy||0)))},time:pendingMove?.time??performance.now()};flushMove();return;
   }
+  // Do not teleport a cursor the PC has confined while waiting for browser lock.
+  if(autoMouse&&current?.remoteMouseLocked&&!toolsOpen){cancelMove();return;}
   // Coalesced pointer samples: only the final position is useful for remote input.
   const samples=e.getCoalescedEvents?.(),latest=samples?.length?samples[samples.length-1]:e;
   const p=position(latest);updateButtons(e,p);
@@ -894,18 +947,19 @@ function updateButtons(e,p){
     if(down===held)continue;
     cancelMove();
     if(down){if(!p.inside)continue;pointerButtons.add(button);}else pointerButtons.delete(button);
-    emitInput(locked()?{type:'relative-button',button,down}:{type:'button',...point(p),button,down});
+    emitInput((locked()||lockRequest?.source==='auto')?{type:'relative-button',button,down}:{type:'button',...point(p),button,down});
   }
 }
 surface.onpointerdown=e=>{
   if(!isControlling())return;
   cancelMove();
   e.preventDefault();enableInput();const p=locked()?{inside:true}:position(e);if(!p?.inside)return;
+  if(!locked()&&autoMouse&&current.remoteMouseLocked&&!toolsOpen)requestGameLock('auto');
   if(!locked())surface.setPointerCapture?.(e.pointerId);updateButtons(e,p);
 };
 surface.onpointerup=e=>{if(inputEnabled){cancelMove();e.preventDefault();const p=locked()?{inside:true}:position(e);if(p)updateButtons(e,p);else releaseInput();}};
 surface.onpointercancel=releaseInput;
-surface.onlostpointercapture=()=>{if(pointerButtons.size)releaseInput();};
+surface.onlostpointercapture=()=>{if(pointerButtons.size&&!locked()&&!lockRequest)releaseInput();};
 surface.onblur=releaseInput;
 surface.oncontextmenu=e=>{if(isControlling())e.preventDefault();};
 surface.onclick=e=>e.preventDefault();
@@ -918,6 +972,12 @@ function key(code,down){
 }
 surface.onkeydown=e=>{
   if(!inputEnabled)return;e.preventDefault();if(e.code==='Escape'){releaseInput();return;}if(e.repeat)return;
+  if(e.code==='KeyW'&&e.ctrlKey&&e.altKey&&!e.shiftKey&&!e.metaKey&&!windowsChord){
+    // Do not send Ctrl+Alt+Win to Windows; release modifiers already forwarded.
+    for(const code of ['ControlLeft','ControlRight','AltLeft','AltRight'])if(pressedKeys.has(code)){key(code,false);suppressedModifiers.add(code);}
+    windowsChord=true;key('MetaLeft',true);return;
+  }
+  if(suppressedModifiers.has(e.code))return;
   if(fShortcuts&&e.code==='KeyF'&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey){fHeld=true;fSent=fChord=false;return;}
   if(fHeld&&!fSent&&fMap[e.code]){fChord=true;const fn=fMap[e.code];chordKeys.set(e.code,fn);key(fn,true);return;}
   if(fHeld&&!fSent&&!fChord){key('KeyF',true);fSent=true;}
@@ -925,10 +985,20 @@ surface.onkeydown=e=>{
 };
 surface.onkeyup=e=>{
   if(!inputEnabled)return;e.preventDefault();
+  if(e.code==='KeyW'&&windowsChord){windowsChord=false;key('MetaLeft',false);return;}
+  if(suppressedModifiers.delete(e.code))return;
   if(chordKeys.has(e.code)){key(chordKeys.get(e.code),false);chordKeys.delete(e.code);return;}
   if(e.code==='KeyF'&&fHeld){if(!fChord&&!fSent)key('KeyF',true);if(fSent||!fChord)key('KeyF',false);fHeld=fSent=fChord=false;return;}
   key(e.code,false);
 };
+if(nativeHost?.onMouseLock)nativeHost.onMouseLock(value=>{
+  const s=current;
+  if(typeof value!=='boolean'||s?.role!=='sharer'||s.purpose!=='control'||s.phase!=='sharing'||!s.controlActive||s.transportPaused)return;
+  // Periodic state, sent only through the existing approved control session.
+  if(s.sentMouseLock!==value||Date.now()-(s.mouseLockSentAt||0)>=1000){
+    s.sentMouseLock=value;s.mouseLockSentAt=Date.now();send(s,{type:'mouse-lock',locked:value});
+  }
+});
 if(nativeHost){nativeHost.onStop(()=>finish('Local PC owner stopped control.',true,false,'host-stopped'));nativeHost.onTrustChanged?.(refreshTrust);nativeHost.onTrustError?.(()=>report('Device verified for this session, but Windows could not save its authorization.'));}
 addEventListener('blur',releaseInput);
 addEventListener('online',recoverOnWake);
@@ -941,3 +1011,4 @@ setup().catch(e=>{setReady(false,'Unavailable');report(e.message)});
 </script>
 </body>
 </html>
+

@@ -84,7 +84,7 @@ function device(saved=new Map(),host=false,sessionSaved=new Map(),popout=false){
   doc.pointerLockElement=null;doc.exitPointerLock=()=>{doc.pointerLockElement=null;documentEvents.pointerlockchange?.()};
   element('input-surface').requestPointerLock=async()=>{doc.pointerLockElement=element('input-surface');documentEvents.pointerlockchange?.()};
   element('player').requestFullscreen=async()=>{doc.fullscreenElement=element('player');documentEvents.fullscreenchange?.()};
-  let selectedMinutes=0,leaseEnd=0,lastCapture,lastConstraints,captureCalls=0,starts=0,stops=0,proofs=0,pauses=0,resumes=0,checked=false;const inputs=[];const verifier=createChallengeVerifier();const controlHost=host?{issueChallenge:async m=>{checked=false;return verifier.issue(m)},verifyProof:async p=>{checked=!!verifier.consume(p);if(checked)proofs++;return checked},prepare:async minutes=>{if(!checked||!sessionDuration(minutes))return false;selectedMinutes=minutes;return true},start:async()=>{if(!checked||!selectedMinutes)return false;starts++;leaseEnd=mockNow()+sessionDuration(selectedMinutes);return {remainingMs:remainingSession(leaseEnd,mockNow())}},pause:()=>{pauses++;checked=false;},resume:async()=>{if(!checked||!remainingSession(leaseEnd,mockNow()))return false;resumes++;return {remainingMs:remainingSession(leaseEnd,mockNow())};},stop:()=>{stops++;checked=false;verifier.clear()},input:d=>inputs.push(d),onStop:()=>{}}:undefined;
+  let mouseLockListener;let selectedMinutes=0,leaseEnd=0,lastCapture,lastConstraints,captureCalls=0,starts=0,stops=0,proofs=0,pauses=0,resumes=0,checked=false;const inputs=[];const verifier=createChallengeVerifier();const controlHost=host?{issueChallenge:async m=>{checked=false;return verifier.issue(m)},verifyProof:async p=>{checked=!!verifier.consume(p);if(checked)proofs++;return checked},prepare:async minutes=>{if(!checked||!sessionDuration(minutes))return false;selectedMinutes=minutes;return true},start:async()=>{if(!checked||!selectedMinutes)return false;starts++;leaseEnd=mockNow()+sessionDuration(selectedMinutes);return {remainingMs:remainingSession(leaseEnd,mockNow())}},pause:()=>{pauses++;checked=false;},resume:async()=>{if(!checked||!remainingSession(leaseEnd,mockNow()))return false;resumes++;return {remainingMs:remainingSession(leaseEnd,mockNow())};},stop:()=>{stops++;checked=false;verifier.clear()},input:d=>inputs.push(d),onMouseLock:cb=>{mouseLockListener=cb},onStop:()=>{}}:undefined;
   const sandbox={window:{isSecureContext:true,Peer,controlHost,open:url=>{popupURL=url;return {}},close:()=>pageEvents.pagehide()},location:{hash:popout?'#viewer':'',href:'https://control.example/'+(popout?'#viewer':''),reload(){}},crypto,TextEncoder,TextDecoder,Uint8Array,Uint32Array,btoa,atob,Date:TestDate,
     document:doc,performance,requestAnimationFrame:fn=>{animationFrames.set(++nextFrame,fn);return nextFrame;},cancelAnimationFrame:id=>animationFrames.delete(id),
     sessionStorage:{getItem:k=>sessionSaved.get(k)??null,setItem:(k,v)=>sessionSaved.set(k,v),removeItem:k=>sessionSaved.delete(k)},
@@ -94,7 +94,7 @@ function device(saved=new Map(),host=false,sessionSaved=new Map(),popout=false){
     setInterval:(fn,ms)=>setInterval(fn,ms).unref(),clearInterval,
     addEventListener:(n,f)=>pageEvents[n]=f,console};
   vm.createContext(sandbox);vm.runInContext(source,sandbox);
-  return {element,doc,saved,sessionSaved,network:online=>{sandbox.navigator.onLine=online;pageEvents[online?'online':'offline']?.()},selectedMinutes:()=>selectedMinutes,leaseEnd:()=>leaseEnd,lastCapture:()=>lastCapture,lastConstraints:()=>lastConstraints,audioPlays:()=>audioPlays,blockAudio:v=>blockAudio=v,popupURL:()=>popupURL,pauses:()=>pauses,resumes:()=>resumes,inputs,pageEvents,signalPeer:()=>peers.get('control-v2-'+element('my-code').value),wire:()=>peers.get('control-v2-'+element('my-code').value)?.lastWire,tickFrame,tickVideoFrame,enableVideoCallbacks,draws:()=>draws,pendingFrames:()=>animationFrames.size,pendingVideoFrames:()=>videoFrames.size,proofs:()=>proofs,starts:()=>starts,stops:()=>stops,close:()=>pageEvents.pagehide(),capture:()=>captureCalls,contacts:()=>JSON.parse(saved.get('control-v2')||'{}').contacts||[]};
+  return {element,doc,saved,sessionSaved,mouseLock:value=>mouseLockListener?.(value),network:online=>{sandbox.navigator.onLine=online;pageEvents[online?'online':'offline']?.()},selectedMinutes:()=>selectedMinutes,leaseEnd:()=>leaseEnd,lastCapture:()=>lastCapture,lastConstraints:()=>lastConstraints,audioPlays:()=>audioPlays,blockAudio:v=>blockAudio=v,popupURL:()=>popupURL,pauses:()=>pauses,resumes:()=>resumes,inputs,pageEvents,signalPeer:()=>peers.get('control-v2-'+element('my-code').value),wire:()=>peers.get('control-v2-'+element('my-code').value)?.lastWire,tickFrame,tickVideoFrame,enableVideoCallbacks,draws:()=>draws,pendingFrames:()=>animationFrames.size,pendingVideoFrames:()=>videoFrames.size,proofs:()=>proofs,starts:()=>starts,stops:()=>stops,close:()=>pageEvents.pagehide(),capture:()=>captureCalls,contacts:()=>JSON.parse(saved.get('control-v2')||'{}').contacts||[]};
 }
 const click=(d,id)=>d.element(id).onclick();
 const pair=(a,name,code)=>{a.element('contact-name').value=name;a.element('contact-code').value=code;a.element('add-contact').onsubmit({preventDefault(){}})};
@@ -244,6 +244,42 @@ const view=d=>d.element('contacts').children[0].children[1].onclick();
   assert.deepEqual(b.inputs.slice(-2),[{type:'relative-button',button:0,down:true},{type:'relative-button',button:0,down:false}]);
   a.doc.exitPointerLock();await until(()=>b.inputs.at(-1).type==='release');
   assert.equal(a.element('mouse-lock').textContent,'Game mouse: off');
+  // Windows shortcut suppresses Ctrl/Alt on the remote side and never forwards W.
+  click(a,'control-focus');
+  let shortcutCount=b.inputs.length;
+  surface.onkeydown(ke('ControlLeft'));surface.onkeydown(ke('AltLeft'));
+  surface.onkeydown({...ke('KeyW'),ctrlKey:true,altKey:true});
+  surface.onkeyup(ke('KeyW'));surface.onkeyup(ke('AltLeft'));surface.onkeyup(ke('ControlLeft'));
+  await until(()=>b.inputs.length===shortcutCount+6);
+  assert.deepEqual(b.inputs.slice(shortcutCount).map(e=>[e.code,e.down]),[
+    ['ControlLeft',true],['AltLeft',true],['ControlLeft',false],['AltLeft',false],['MetaLeft',true],['MetaLeft',false]
+  ]);
+  // Auto game mouse waits for a viewer gesture when activation is unavailable.
+  b.mouseLock(true);
+  await until(()=>a.element('mouse-lock-status').textContent.includes('detected'));
+  assert.equal(a.doc.pointerLockElement,null);
+  surface.onpointerdown(pointer(1));surface.onpointerup(pointer(0));
+  await until(()=>a.doc.pointerLockElement===surface);
+  a.element('mouse-sensitivity').value='200';a.element('mouse-sensitivity').oninput();
+  assert.equal(a.element('mouse-sensitivity-value').textContent,'200%');
+  assert.equal(a.saved.get('control-mouse-sensitivity'),'200');
+  surface.onpointermove({movementX:4,movementY:-3});
+  await until(()=>b.inputs.at(-1)?.type==='relative'&&b.inputs.at(-1).dx===8);
+  assert.deepEqual(b.inputs.at(-1),{type:'relative',dx:8,dy:-6});
+  b.mouseLock(false);await until(()=>a.doc.pointerLockElement===null);
+  assert.equal(a.element('mouse-lock').textContent,'Game mouse: off');
+  assert.equal(a.element('control-focus').textContent,'Release keyboard and mouse');
+  // Turning auto off preserves manual mode and ordinary absolute desktop navigation.
+  a.element('auto-mouse-lock').checked=false;a.element('auto-mouse-lock').onchange();
+  b.mouseLock(true);await sleep(30);
+  surface.onpointerdown(pointer(1));surface.onpointerup(pointer(0));
+  assert.equal(a.doc.pointerLockElement,null);
+  await click(a,'mouse-lock');assert.equal(a.doc.pointerLockElement,surface);
+  b.mouseLock(false);await sleep(30);assert.equal(a.doc.pointerLockElement,surface);
+  a.doc.exitPointerLock();await until(()=>b.inputs.at(-1).type==='release');
+  a.element('auto-mouse-lock').checked=true;a.element('auto-mouse-lock').onchange();
+  console.log('PASS: Windows shortcut, saved sensitivity, automatic and manual game mouse modes');
+
   // Close/reopen in a new tab with no sessionStorage, using durable identity + resume record.
   const old=a;const beforeCapture=b.capture(),beforeStops=b.stops();
   old.close();await until(()=>b.pauses()===1);assert.ok(b.lastCapture().getTracks().every(t=>!t.enabled));
@@ -291,3 +327,4 @@ const view=d=>d.element('contacts').children[0].children[1].onclick();
   console.log('PASS: closed-tab and pop-out reconnect resume the approved capture, pause tracks, sound and autoplay controls, mouse lock, explicit stop clears resume state');
   console.log('PASS: five-digit locator, default closed pairing, both fingerprint confirmations, saved identity, explicit capture consent, decline, revocation, pinned-key mismatch.');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
