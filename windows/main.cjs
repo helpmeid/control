@@ -7,7 +7,6 @@ const {startupShortcutPath,hasStartupShortcut,setStartupShortcut}=require('./sta
 const {createChallengeVerifier,createTrustStore}=require('./trust.cjs');
 const {sessionDuration,remainingSession,pauseDeadline}=require('./session.cjs');
 const challenges=createChallengeVerifier();
-const RESUME_MS=5*60*1000;
 let trust,verifiedPeer=null,approvedPeer=null,rememberApproved=false,activePeer=null,pausedUntil=0,pauseTimer;
 let applyingUpdate=false,win,helper,approvedUntil=0,prepareUntil=0,prepareDuration=0,approvedDuration=0,leaseEndsAt=0,approvedBounds=null,active=false,starting=false,generation=0,lease,rateTime=0,count=0;
 const local=e=>win&&!win.isDestroyed()&&e.sender===win.webContents&&e.senderFrame===win.webContents.mainFrame;
@@ -50,7 +49,7 @@ app.whenReady().then(async()=>{
       const primary=screen.getPrimaryDisplay().id;
       const durationLabel=duration===30*60000?'30 minutes':(duration/3600000)+' hour'+(duration===3600000?'':'s');
       const labels=displays.map(({display:d},i)=>(control?'Control ':'Share ')+(d.label||'Display '+(i+1))+(d.id===primary?' (primary)':'')+' · '+d.size.width+'×'+d.size.height);
-      const result=await dialog.showMessageBox(win,{type:'warning',title:control?'Allow remote control for '+durationLabel+'?':'Share a display?',message:control?'Select a display to share and allow the verified device to use your keyboard and mouse.':'Choose the Windows display to share with the paired device.',detail:(control?'Verified device '+person.locator+'\nFingerprint: '+person.fingerprint+'\nStay at this PC. Stop with Ctrl+Shift+F12. A disconnected session may resume for five minutes from this verified device, within this '+durationLabel+' approval. The timer does not reset on reconnect. You can stop at any time. New sessions require local approval.':'Only approve a request you expect.')+(req.audioRequested&&process.platform==='win32'?'\nSystem sound will also be shared (all Windows playback audio, not the microphone).':'\nNo audio will be captured.'),...(control?{checkboxLabel:'Remember this verified device in Windows',checkboxChecked:true}:{}),buttons:['Cancel',...labels],defaultId:0,cancelId:0});
+      const result=await dialog.showMessageBox(win,{type:'warning',title:control?'Allow remote control for '+durationLabel+'?':'Share a display?',message:control?'Select a display to share and allow the verified device to use your keyboard and mouse.':'Choose the Windows display to share with the paired device.',detail:(control?'Verified device '+person.locator+'\nFingerprint: '+person.fingerprint+'\nStay at this PC. Stop with Ctrl+Shift+F12. A disconnected session may resume from this verified device until the end of this '+durationLabel+' approval. The timer does not reset on reconnect. You can stop at any time. New sessions require local approval.':'Only approve a request you expect.')+(req.audioRequested&&process.platform==='win32'?'\nSystem sound will also be shared (all Windows playback audio, not the microphone).':'\nNo audio will be captured.'),...(control?{checkboxLabel:'Remember this verified device in Windows',checkboxChecked:true}:{}),buttons:['Cancel',...labels],defaultId:0,cancelId:0});
       const selected=displays[result.response-1];
       if(!selected||nonce!==generation||!win||win.isDestroyed())return callback(null);
       if(control){
@@ -86,7 +85,7 @@ app.whenReady().then(async()=>{
   ipcMain.on('control:pause',e=>{
     if(!local(e)||!active||!helper||pausedUntil)return;
     if(!remainingSession(leaseEndsAt)){stop();return;}
-    pausedUntil=pauseDeadline(leaseEndsAt,Date.now(),RESUME_MS);verifiedPeer=null;challenges.clear();
+    pausedUntil=pauseDeadline(leaseEndsAt);verifiedPeer=null;challenges.clear();
     try{helper.stdin.write(JSON.stringify({type:'release'})+'\n')}catch{stop();return;}
     win.setTitle('CONTROL PAUSED — Ctrl+Shift+F12 to stop');
     pauseTimer=setTimeout(()=>stop(),Math.max(0,pausedUntil-Date.now()));

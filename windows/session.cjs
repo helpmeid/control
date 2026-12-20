@@ -8,7 +8,8 @@ function sessionDuration(minutes){
 function remainingSession(endsAt,now=Date.now()){
   return Number.isFinite(endsAt)?Math.max(0,endsAt-now):0;
 }
-function pauseDeadline(endsAt,now,graceMs){
-  return Math.min(endsAt,now+graceMs);
+// Disconnection does not create or extend consent. Resume only until the original expiry.
+function pauseDeadline(endsAt,now=Date.now()){
+  return remainingSession(endsAt,now)>0?endsAt:0;
 }
 module.exports={SESSION_MINUTES,MAX_SESSION_MS,sessionDuration,remainingSession,pauseDeadline};

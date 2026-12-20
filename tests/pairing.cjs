@@ -12,6 +12,9 @@ const source=html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
 const peers=new Map();
 const later=fn=>setImmediate(fn);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let clockOffset=0;
+const mockNow=()=>Date.now()+clockOffset;
+class TestDate extends Date{static now(){return mockNow()}}
 async function until(predicate){
   for(let i=0;i<500;i++){if(predicate())return;await sleep(10)}
   throw Error('Timed out');
@@ -81,8 +84,8 @@ function device(saved=new Map(),host=false,sessionSaved=new Map(),popout=false){
   doc.pointerLockElement=null;doc.exitPointerLock=()=>{doc.pointerLockElement=null;documentEvents.pointerlockchange?.()};
   element('input-surface').requestPointerLock=async()=>{doc.pointerLockElement=element('input-surface');documentEvents.pointerlockchange?.()};
   element('player').requestFullscreen=async()=>{doc.fullscreenElement=element('player');documentEvents.fullscreenchange?.()};
-  let selectedMinutes=0,leaseEnd=0,lastCapture,lastConstraints,captureCalls=0,starts=0,stops=0,proofs=0,pauses=0,resumes=0,checked=false;const inputs=[];const verifier=createChallengeVerifier();const controlHost=host?{issueChallenge:async m=>{checked=false;return verifier.issue(m)},verifyProof:async p=>{checked=!!verifier.consume(p);if(checked)proofs++;return checked},prepare:async minutes=>{if(!checked||!sessionDuration(minutes))return false;selectedMinutes=minutes;return true},start:async()=>{if(!checked||!selectedMinutes)return false;starts++;leaseEnd=Date.now()+sessionDuration(selectedMinutes);return {remainingMs:remainingSession(leaseEnd)}},pause:()=>{pauses++;checked=false;},resume:async()=>{if(!checked)return false;resumes++;return true;},stop:()=>{stops++;checked=false;verifier.clear()},input:d=>inputs.push(d),onStop:()=>{}}:undefined;
-  const sandbox={window:{isSecureContext:true,Peer,controlHost,open:url=>{popupURL=url;return {}},close:()=>pageEvents.pagehide()},location:{hash:popout?'#viewer':'',href:'https://control.example/'+(popout?'#viewer':''),reload(){}},crypto,TextEncoder,TextDecoder,Uint8Array,Uint32Array,btoa,atob,
+  let selectedMinutes=0,leaseEnd=0,lastCapture,lastConstraints,captureCalls=0,starts=0,stops=0,proofs=0,pauses=0,resumes=0,checked=false;const inputs=[];const verifier=createChallengeVerifier();const controlHost=host?{issueChallenge:async m=>{checked=false;return verifier.issue(m)},verifyProof:async p=>{checked=!!verifier.consume(p);if(checked)proofs++;return checked},prepare:async minutes=>{if(!checked||!sessionDuration(minutes))return false;selectedMinutes=minutes;return true},start:async()=>{if(!checked||!selectedMinutes)return false;starts++;leaseEnd=mockNow()+sessionDuration(selectedMinutes);return {remainingMs:remainingSession(leaseEnd,mockNow())}},pause:()=>{pauses++;checked=false;},resume:async()=>{if(!checked||!remainingSession(leaseEnd,mockNow()))return false;resumes++;return {remainingMs:remainingSession(leaseEnd,mockNow())};},stop:()=>{stops++;checked=false;verifier.clear()},input:d=>inputs.push(d),onStop:()=>{}}:undefined;
+  const sandbox={window:{isSecureContext:true,Peer,controlHost,open:url=>{popupURL=url;return {}},close:()=>pageEvents.pagehide()},location:{hash:popout?'#viewer':'',href:'https://control.example/'+(popout?'#viewer':''),reload(){}},crypto,TextEncoder,TextDecoder,Uint8Array,Uint32Array,btoa,atob,Date:TestDate,
     document:doc,performance,requestAnimationFrame:fn=>{animationFrames.set(++nextFrame,fn);return nextFrame;},cancelAnimationFrame:id=>animationFrames.delete(id),
     sessionStorage:{getItem:k=>sessionSaved.get(k)??null,setItem:(k,v)=>sessionSaved.set(k,v),removeItem:k=>sessionSaved.delete(k)},
     localStorage:{getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v),removeItem:k=>saved.delete(k)},
@@ -91,7 +94,7 @@ function device(saved=new Map(),host=false,sessionSaved=new Map(),popout=false){
     setInterval:(fn,ms)=>setInterval(fn,ms).unref(),clearInterval,
     addEventListener:(n,f)=>pageEvents[n]=f,console};
   vm.createContext(sandbox);vm.runInContext(source,sandbox);
-  return {element,doc,saved,sessionSaved,selectedMinutes:()=>selectedMinutes,leaseEnd:()=>leaseEnd,lastCapture:()=>lastCapture,lastConstraints:()=>lastConstraints,audioPlays:()=>audioPlays,blockAudio:v=>blockAudio=v,popupURL:()=>popupURL,pauses:()=>pauses,resumes:()=>resumes,inputs,pageEvents,signalPeer:()=>peers.get('control-v2-'+element('my-code').value),wire:()=>peers.get('control-v2-'+element('my-code').value)?.lastWire,tickFrame,tickVideoFrame,enableVideoCallbacks,draws:()=>draws,pendingFrames:()=>animationFrames.size,pendingVideoFrames:()=>videoFrames.size,proofs:()=>proofs,starts:()=>starts,stops:()=>stops,close:()=>pageEvents.pagehide(),capture:()=>captureCalls,contacts:()=>JSON.parse(saved.get('control-v2')||'{}').contacts||[]};
+  return {element,doc,saved,sessionSaved,network:online=>{sandbox.navigator.onLine=online;pageEvents[online?'online':'offline']?.()},selectedMinutes:()=>selectedMinutes,leaseEnd:()=>leaseEnd,lastCapture:()=>lastCapture,lastConstraints:()=>lastConstraints,audioPlays:()=>audioPlays,blockAudio:v=>blockAudio=v,popupURL:()=>popupURL,pauses:()=>pauses,resumes:()=>resumes,inputs,pageEvents,signalPeer:()=>peers.get('control-v2-'+element('my-code').value),wire:()=>peers.get('control-v2-'+element('my-code').value)?.lastWire,tickFrame,tickVideoFrame,enableVideoCallbacks,draws:()=>draws,pendingFrames:()=>animationFrames.size,pendingVideoFrames:()=>videoFrames.size,proofs:()=>proofs,starts:()=>starts,stops:()=>stops,close:()=>pageEvents.pagehide(),capture:()=>captureCalls,contacts:()=>JSON.parse(saved.get('control-v2')||'{}').contacts||[]};
 }
 const click=(d,id)=>d.element(id).onclick();
 const pair=(a,name,code)=>{a.element('contact-name').value=name;a.element('contact-code').value=code;a.element('add-contact').onsubmit({preventDefault(){}})};
@@ -249,18 +252,41 @@ const view=d=>d.element('contacts').children[0].children[1].onclick();
   const wrongTab=device(noResume);await until(()=>wrongTab.element('signal').textContent==='Ready');
   wrongTab.element('contacts').children[0].children[3].onclick();await until(()=>wrongTab.element('session').hidden);
   assert.match(wrongTab.element('message').textContent,/paused control session/);assert.equal(b.capture(),beforeCapture);assert.equal(b.stops(),beforeStops);wrongTab.close();
+  // Simulate five hours with the Chromebook closed. No sessionStorage is needed.
+  const savedApproval=JSON.parse(old.saved.get('control-resume-v2'));
+  assert.ok(savedApproval.until-mockNow()>9.9*3600000);
+  assert.equal(savedApproval.until,savedApproval.leaseEndsAt);
+  clockOffset+=5*3600000;
   a=device(old.saved,false,new Map());
   await until(()=>!a.element('control-tools').hidden&&a.element('screen').srcObject?.mock);
   assert.equal(b.starts(),1);assert.equal(b.leaseEnd(),originalLease);assert.equal(b.capture(),beforeCapture);assert.equal(b.resumes(),1);assert.equal(b.proofs(),3);assert.equal(b.stops(),beforeStops);assert.ok(b.lastCapture().getTracks().every(t=>t.enabled));
+  assert.ok(JSON.parse(a.saved.get('control-resume-v2')).until-mockNow()>4.9*3600000);
+  assert.match(a.element('lease-remaining').textContent,/^0[45]:/);
+  // Lose internet while the Chromebook and tab remain open for another 30 minutes.
+  a.network(false);a.wire().close();await until(()=>b.pauses()===2);
+  assert.equal(a.element('viewer-status').hidden,false);
+  assert.ok(b.lastCapture().getTracks().every(t=>!t.enabled));
+  clockOffset+=30*60000;
+  assert.equal(b.starts(),1);assert.equal(b.resumes(),1);
+  a.network(true);
+  await until(()=>!a.element('control-tools').hidden&&a.element('screen').srcObject?.mock);
+  assert.equal(b.starts(),1);assert.equal(b.resumes(),2);assert.equal(b.proofs(),4);assert.equal(b.leaseEnd(),originalLease);
+  assert.ok(b.lastCapture().getTracks().every(t=>t.enabled));
   // Pop out by handing the existing approved session to another browser window.
   const main=a;click(main,'popout');assert.match(main.popupURL(),/#viewer$/);assert.equal(main.element('signal').textContent,'In pop-out');assert.equal(main.element('resume-here').hidden,false);
-  await until(()=>b.pauses()===2);a=device(main.saved,false,new Map(),true);a.blockAudio(true);
+  await until(()=>b.pauses()===3);a=device(main.saved,false,new Map(),true);a.blockAudio(true);
   await until(()=>!a.element('control-tools').hidden&&a.element('screen').srcObject?.mock);assert.ok(a.doc.body.classes.has('popout'));
-  assert.equal(b.starts(),1);assert.equal(b.leaseEnd(),originalLease);assert.equal(b.capture(),beforeCapture);assert.equal(b.resumes(),2);assert.equal(b.proofs(),4);
+  assert.equal(b.starts(),1);assert.equal(b.leaseEnd(),originalLease);assert.equal(b.capture(),beforeCapture);assert.equal(b.resumes(),3);assert.equal(b.proofs(),5);
   await until(()=>a.element('sound').textContent==='Enable sound');a.blockAudio(false);click(a,'sound');await until(()=>a.element('sound').textContent==='Mute sound');
   a.element('input-surface').onkeydown(ke('KeyB'));await until(()=>b.inputs.at(-1)?.code==='KeyB');
+  const expiredStore=new Map(a.saved);
   click(b,'end');await until(()=>a.element('session').hidden);assert.equal(a.sessionSaved.size,0);assert.equal(a.saved.has('control-resume-v2'),false);assert.equal(a.element('lease-panel').hidden,true);assert.equal(a.element('remote-audio').srcObject,null);assert.ok(b.stops()>0);assert.equal(a.pendingFrames(),0);assert.equal(a.pendingVideoFrames(),0);assert.equal(a.element('screen').srcObject,null);assert.equal(a.element('desktop').width,960);
   a.close();b.close();
+  // Reopening after the original 10-hour deadline must discard the stale record.
+  clockOffset+=6*3600000;
+  const expired=device(expiredStore);await until(()=>expired.element('signal').textContent==='Ready');
+  assert.equal(expired.saved.has('control-resume-v2'),false);expired.close();
+  console.log('PASS: five-hour closed-device resume and 30-minute offline-tab resume without extending the original approval; expired records rejected');
   console.log('PASS: verified control request, signed locator repair, duplicate-tab safety, distinct rejection reasons, local 10-hour duration selection, synchronized countdown, viewer focus and host stop');
   console.log('PASS: closed-tab and pop-out reconnect resume the approved capture, pause tracks, sound and autoplay controls, mouse lock, explicit stop clears resume state');
   console.log('PASS: five-digit locator, default closed pairing, both fingerprint confirmations, saved identity, explicit capture consent, decline, revocation, pinned-key mismatch.');
