@@ -83,7 +83,7 @@ a{color:#b3c0ff} .remote-actions{margin-top:16px}
 <section class="wide" id="session" aria-labelledby="session-heading" hidden>
 <h2 id="session-heading">Connection</h2><p id="session-message" aria-live="polite"></p>
 <div id="verification" hidden><label for="remote-fingerprint">Other device fingerprint</label><div class="key" id="remote-fingerprint"></div><p>Check that this fingerprint exactly matches the one displayed on the other device. Both devices must confirm.</p></div>
-<div id="lease-limit-option" hidden><label for="session-limit">Approved session time limit</label><select id="session-limit"><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option><option value="480">8 hours</option><option value="600">10 hours</option><option value="720">12 hours</option></select><p class="muted">The PC owner confirms the selected duration. Reconnecting does not reset it.</p></div>
+<div id="lease-limit-option" hidden><label for="session-limit">Approved session time limit</label><select id="session-limit"><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option><option value="480">8 hours</option><option value="600">10 hours</option><option value="720">12 hours</option><option value="unlimited">Unlimited (until stopped)</option></select><p class="muted">The PC owner confirms the selected duration. Unlimited has no active-session timer; disconnected sessions have 5 minutes to reconnect.</p></div>
 <div id="lease-panel" hidden><span class="muted">Approved session time left</span><strong id="lease-remaining">--:--:--</strong></div>
 <label id="share-audio-option" hidden><input type="checkbox" id="share-audio" checked> Include screen / system sound (not microphone)</label>
 <div id="player" hidden>
@@ -104,11 +104,11 @@ a{color:#b3c0ff} .remote-actions{margin-top:16px}
 </section>
 <p id="message" role="status"></p><button id="resume-here" type="button" hidden>Resume in this tab</button>
 </main>
-<footer><span id="version">Control · v3.13.0</span><span>Peer-to-peer screen sharing &amp; control</span></footer>
+<footer><span id="version">Control · v3.14.0</span><span>Peer-to-peer screen sharing &amp; control</span></footer>
 <script type="module">
 const $=id=>document.getElementById(id);
 const nativeHost=window.controlHost; const inputTypes=new Set(['move','button','relative','relative-button','wheel','key','release']);
-if(nativeHost){$('host-description').textContent='Windows host ready. New control sessions require local approval. Ctrl+Shift+F12 stops control.';$('download-host').hidden=true;}
+if(nativeHost){$('host-description').textContent='Windows host ready. New control sessions require local approval. Press Windows+S on this PC to stop immediately (Ctrl+Shift+F12 is a backup).';$('download-host').hidden=true;}
 const keyName='control-v2', oldKey='control-v1';
 const codePattern=/^[0-9]{5}$/, keyPattern=/^[A-Za-z0-9_-]{87}$/, sigPattern=/^[A-Za-z0-9_-]{86}$/;
 const noncePattern=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -132,7 +132,7 @@ function storeResume(s){
   // Older hosts may not report the approved expiration immediately. Keep the
   // conservative fallback in that case; known approvals use their full remaining time.
   const until=Number.isFinite(s.leaseEndsAt)?s.leaseEndsAt:Date.now()+UNKNOWN_LEASE_MS;
-  const record={key:s.person.key,token:s.token,until,...(Number.isFinite(s.leaseEndsAt)?{leaseEndsAt:s.leaseEndsAt}:{})};
+  const record={key:s.person.key,token:s.token,until,...(s.leaseEndsAt===Infinity?{unlimited:true}:Number.isFinite(s.leaseEndsAt)?{leaseEndsAt:s.leaseEndsAt}:{})};
   s.persistedAt=Date.now();
   try{localStorage.setItem(resumeKey,JSON.stringify(record));}catch{}
   // Old browsers that deny durable storage may still support same-tab refresh.
@@ -169,7 +169,7 @@ function suspendHost(s){
   s.capture?.getTracks().forEach(t=>{t.enabled=false});
   nativeHost.input({type:'release'});nativeHost.pause();
   send(s,{type:'suspended'});
-  s.resumeUntil=s.leaseEndsAt;
+  s.resumeUntil=s.leaseEndsAt===Infinity?Date.now()+UNKNOWN_LEASE_MS:s.leaseEndsAt;
   if(!Number.isFinite(s.resumeUntil)||s.resumeUntil<=Date.now()){finish('Approved session expired.',false);return true;}
   waitForResume(s);
   return true;
@@ -285,6 +285,9 @@ function finish(text,notify=true,retry=false,reason='ended'){
   releaseInput();current=null;clearTimeout(s.timer);clearInterval(s.pingTimer);clearInterval(s.watchdog);$('control-tools').hidden=true;$('view-tools').hidden=true;$('latency').hidden=true;showTools(false);
   if(!keepViewer&&document.fullscreenElement===player)document.exitFullscreen?.().catch(()=>{});
   if(nativeHost&&s.purpose==='control')nativeHost.stop();
+  // Emergency revocation stops capture immediately; let the reliable end
+  // message drain before closing the remaining transport.
+  if(reason==='host-stopped')s.capture?.getTracks().forEach(t=>t.stop());
   // Give the reliable end message a chance to arrive before closing media.
   const close=()=>{s.capture?.getTracks().forEach(t=>t.stop());s.media?.close();s.wire.close();};
   if(notify&&s.wire.open)setTimeout(close,250);else close();
@@ -307,7 +310,7 @@ function makeSession(person,wire,role,purpose,resumeToken=null,previous=null){
   $('session').hidden=false;report('');
   describe(s,'Verifying '+person.name+'…');s.timer=setTimeout(()=>{if(current===s&&!restorePaused(s))finish('Connection timed out. Make sure both devices are online.',!resumeToken,!!resumeToken,'timeout')},previous?Math.max(1,Math.min(10000,previous.resumeUntil-Date.now())):resumeToken?10000:90000);
   if(previous){s.capture=previous.capture;s.controlActive=true;s.leaseEndsAt=previous.leaseEndsAt;}
-  if(resumeToken&&resumeIntent?.leaseEndsAt)s.leaseEndsAt=resumeIntent.leaseEndsAt;
+  if(resumeToken&&resumeIntent)s.leaseEndsAt=resumeIntent.unlimited===true?Infinity:resumeIntent.leaseEndsAt;
   const hostControl=purpose==='control'&&role==='sharer'&&nativeHost?.issueChallenge;
   s.challengeReady=hostControl?nativeHost.issueChallenge({peerKey:person.key,peerLocator:person.locator,hostKey:identity.key,hostLocator:identity.locator}).then(nonce=>{if(!noncePattern.test(nonce||''))throw Error('Host challenge unavailable');s.challenge=nonce;}):Promise.resolve();
   const hello=async()=>{
@@ -372,7 +375,7 @@ async function handle(s,d){
   if(d.type==='paired'&&s.purpose==='pair'&&s.phase==='pairing'){
     s.remoteApproved=true;completePair(s);return;
   }
-  if(s.purpose==='control'&&s.role==='sharer'&&s.phase==='sharing'&&s.controlActive&&d.type==='ping'&&Number.isSafeInteger(d.id)){s.lastPing=Date.now();send(s,{type:'pong',id:d.id,...(s.leaseEndsAt?{remainingMs:Math.max(0,s.leaseEndsAt-Date.now())}:{})});return;}
+  if(s.purpose==='control'&&s.role==='sharer'&&s.phase==='sharing'&&s.controlActive&&d.type==='ping'&&Number.isSafeInteger(d.id)){s.lastPing=Date.now();send(s,{type:'pong',id:d.id,...leaseMessage(s)});return;}
   if(s.purpose==='control'&&s.role==='sharer'&&s.phase==='sharing'&&d.type==='suspend'){suspendHost(s);return;}
   if(s.purpose==='control'&&s.role==='viewer'&&['requested','receiving'].includes(s.phase)&&d.type==='lease'){
     setLeaseFromHost(s,d);return;
@@ -381,7 +384,7 @@ async function handle(s,d){
     const changed=s.remoteMouseLocked!==d.locked;s.remoteMouseLocked=d.locked;updateRemoteLock(changed);return;
   }
   if(s.purpose==='control'&&s.role==='viewer'&&s.phase==='controlling'&&d.type==='pong'&&s.ping?.id===d.id){
-    const ms=Math.round(performance.now()-s.ping.time); if(ms>=0){$('latency').textContent='Round-trip latency: '+ms+' ms';$('latency').classList.toggle('good',ms<50);$('latency').classList.toggle('slow',ms>=50);}s.ping=null;s.lastPong=Date.now();if(Number.isFinite(d.remainingMs)&&d.remainingMs>=0&&d.remainingMs<=MAX_LEASE_MS){const firstLease=!s.leaseEndsAt;s.leaseEndsAt=Date.now()+Math.max(0,d.remainingMs-(Math.max(0,ms)/2));updateLeaseUI();if(firstLease)storeResume(s);}if(Date.now()-(s.persistedAt||0)>5000)storeResume(s);return;
+    const ms=Math.round(performance.now()-s.ping.time); if(ms>=0){$('latency').textContent='Round-trip latency: '+ms+' ms';$('latency').classList.toggle('good',ms<50);$('latency').classList.toggle('slow',ms>=50);}s.ping=null;s.lastPong=Date.now();if(d.unlimited===true||(Number.isFinite(d.remainingMs)&&d.remainingMs>=0&&d.remainingMs<=MAX_LEASE_MS)){const firstLease=!s.leaseEndsAt;setLeaseFromHost(s,d,Math.max(0,ms)/2);if(firstLease)storeResume(s);}if(Date.now()-(s.persistedAt||0)>5000)storeResume(s);return;
   }
   if(s.purpose==='control'&&s.role==='sharer'&&s.phase==='sharing'&&s.controlActive&&!s.transportPaused&&d.type==='input'&&inputTypes.has(d.event?.type)){nativeHost?.input(d.event);return;}
   if(!['view','control'].includes(s.purpose))return;
@@ -395,11 +398,12 @@ async function handle(s,d){
       s.resuming=true;const resumed=await nativeHost.resume();if(!resumed){if(current===s)finish('Reconnection not authorized.',true,false,'resume-unavailable');return;}
       if(current!==s)return;setLeaseFromHost(s,resumed);
       s.previous=null;s.resuming=false;s.phase='sharing';s.capture?.getTracks().forEach(t=>{t.enabled=true});monitorControl(s);
-      send(s,{type:'lease',remainingMs:Math.max(0,s.leaseEndsAt-Date.now())});
+      send(s,{type:'lease',...leaseMessage(s)});
       watchMedia(s,peer.call(peerId(s.person.locator),s.capture,{metadata:{token:s.token},sdpTransform:videoStartSdp}));tuneSender(s.media);
       clearTimeout(s.timer);describe(s,'Your PC is being controlled by '+s.person.name+'.','','Stop control');return;
     }
     s.phase='approval';
+    if(s.purpose==='control')$('session-limit').value='30';
     describe(s,s.person.name+(s.purpose==='control'?' wants to control your PC.':' wants to view your screen.'),s.purpose==='control'?'Approve control':'Share screen','Decline');return;
   }
 }
@@ -428,7 +432,7 @@ $('accept').onclick=async()=>{
   if(s.phase!=='approval')return;
   if(s.purpose==='control'&&!nativeHost)return finish('Open the native Windows host to approve control.');
   if(!navigator.mediaDevices?.getDisplayMedia)return finish('This browser does not support screen sharing here.');
-  const includeSound=$('share-audio').checked===true,minutes=Number($('session-limit').value);
+  const includeSound=$('share-audio').checked===true,selection=$('session-limit').value,minutes=selection==='unlimited'?'unlimited':Number(selection);
   s.phase='choosing';describe(s,nativeHost?'Choose a display and approve in the Windows dialog.':'Choose a screen, window or tab to share.','','Cancel');
   try{
     if(s.purpose==='control'&&nativeHost?.prepare&&!(await nativeHost.prepare(minutes)))return finish('Could not prepare control approval.',true,false,'approval-failed');
@@ -440,7 +444,7 @@ $('accept').onclick=async()=>{
     if(s.purpose==='control'){const approved=nativeHost&&await nativeHost.start();if(!approved){stream.getTracks().forEach(t=>t.stop());return finish('Native control approval was not granted.',true,false,'approval-failed');}if(current!==s){nativeHost.stop();return;}s.controlActive=true;setLeaseFromHost(s,approved);}
     stream.getVideoTracks()[0].addEventListener('ended',()=>{if(current?.capture===stream)finish('You stopped sharing.')});
     s.phase='sharing';updateLeaseUI();
-    if(s.purpose==='control')send(s,{type:'lease',remainingMs:Math.max(0,s.leaseEndsAt-Date.now())});
+    if(s.purpose==='control')send(s,{type:'lease',...leaseMessage(s)});
     watchMedia(s,peer.call(peerId(s.person.locator),stream,{metadata:{token:s.token},sdpTransform:videoStartSdp}));
     tuneSender(s.media);if(s.purpose==='control')monitorControl(s);
     clearTimeout(s.timer);describe(s,(s.purpose==='control'?'Your PC is being controlled by ':'Sharing your screen with ')+s.person.name+'. '+(stream.getAudioTracks?.().length?'System sound is included.':'No sound track was shared.'),'',s.purpose==='control'?'Stop control':'Stop sharing');
@@ -713,18 +717,22 @@ function formatRemaining(ms){
   const seconds=Math.max(0,Math.ceil(ms/1000));
   return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
 }
-function setLeaseFromHost(s,result){
-  if(Number.isFinite(result?.remainingMs)&&result.remainingMs>=0&&result.remainingMs<=MAX_LEASE_MS)s.leaseEndsAt=Date.now()+result.remainingMs;
+function leaseMessage(s){
+  return s.leaseEndsAt===Infinity?{unlimited:true}:Number.isFinite(s.leaseEndsAt)?{remainingMs:Math.max(0,s.leaseEndsAt-Date.now())}:{};
+}
+function setLeaseFromHost(s,result,transit=0){
+  if(result?.unlimited===true)s.leaseEndsAt=Infinity;
+  else if(Number.isFinite(result?.remainingMs)&&result.remainingMs>=0&&result.remainingMs<=MAX_LEASE_MS)s.leaseEndsAt=Date.now()+Math.max(0,result.remainingMs-transit);
   updateLeaseUI();
 }
 function updateLeaseUI(){
-  const end=current?.leaseEndsAt||resumeIntent?.leaseEndsAt;
-  const known=Number.isFinite(end)&&end>0;
-  const time=known?formatRemaining(end-Date.now()):'';
+  const end=current?.leaseEndsAt||(resumeIntent?.unlimited===true?Infinity:resumeIntent?.leaseEndsAt);
+  const unlimited=end===Infinity,known=unlimited||(Number.isFinite(end)&&end>0);
+  const time=unlimited?'Unlimited':known?formatRemaining(end-Date.now()):'';
   $('lease-panel').hidden=!known;
   $('lease-remaining').textContent=time;
   $('viewer-remaining').hidden=!known;
-  $('viewer-remaining').textContent=known?'Time left '+time:'';
+  $('viewer-remaining').textContent=unlimited?'Unlimited':known?'Time left '+time:'';
   $('tool-handle').textContent=toolsOpen?'⌃ Hide controls':('⌄ Control'+(known?' · '+time:''));
 }
 function setTools(open){player.classList.toggle('tools-open',open);$('tool-handle').setAttribute('aria-expanded',String(open));updateLeaseUI();}

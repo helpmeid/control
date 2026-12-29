@@ -15,7 +15,7 @@ for(const d of [{type:'relative',dx:8193,dy:0},{type:'relative',dx:1.5,dy:0},{ty
 
 // Disconnection never creates or extends an approved deadline, and only local
 // allow-listed selections can create it.
-const {SESSION_MINUTES,sessionDuration,remainingSession,pauseDeadline}=require('../windows/session.cjs');
+const {SESSION_MINUTES,UNLIMITED_RECONNECT_MS,sessionDuration,remainingSession,sessionStatus,pauseDeadline}=require('../windows/session.cjs');
 assert.deepEqual(SESSION_MINUTES,[30,60,120,240,480,600,720]);
 assert.equal(sessionDuration(600),10*60*60*1000);
 for(const invalid of ['600',null,undefined,0,-1,31,721,NaN,Infinity])assert.equal(sessionDuration(invalid),0);
@@ -29,3 +29,12 @@ assert.equal(pauseDeadline(end,end),0);
 assert.equal(pauseDeadline(end,end+1),0);
 assert.equal(pauseDeadline(NaN,now),0);
 console.log('PASS: approved time-limit allow-list and reconnect until original hard deadline');
+
+assert.equal(sessionDuration('unlimited'),Infinity);
+assert.equal(remainingSession(Infinity,now),Infinity);
+assert.deepEqual(sessionStatus(Infinity,now),{unlimited:true});
+assert.deepEqual(sessionStatus(end,now),{remainingMs:10*60*60*1000});
+assert.equal(pauseDeadline(Infinity,now),now+UNLIMITED_RECONNECT_MS);
+assert.equal(UNLIMITED_RECONNECT_MS,5*60*1000);
+assert.deepEqual(JSON.parse(JSON.stringify(sessionStatus(Infinity,now))),{unlimited:true});
+console.log('PASS: explicit unlimited consent, serializable lease status and bounded reconnect window');

@@ -6,7 +6,7 @@ const {validate}=require('./input.cjs');
 const {createUpdateChecker,launchUpdateRunner}=require('./updates.cjs');
 const {startupShortcutPath,hasStartupShortcut,setStartupShortcut}=require('./startup.cjs');
 const {createChallengeVerifier,createTrustStore}=require('./trust.cjs');
-const {sessionDuration,remainingSession,pauseDeadline}=require('./session.cjs');
+const {sessionDuration,remainingSession,sessionStatus,pauseDeadline}=require('./session.cjs');
 const challenges=createChallengeVerifier();
 let trust,verifiedPeer=null,approvedPeer=null,rememberApproved=false,activePeer=null,pausedUntil=0,pauseTimer;
 let applyingUpdate=false,win,helper,approvedUntil=0,prepareUntil=0,prepareDuration=0,approvedDuration=0,leaseEndsAt=0,approvedBounds=null,active=false,starting=false,generation=0,lease,rateTime=0,count=0;
@@ -48,9 +48,9 @@ app.whenReady().then(async()=>{
       const displays=screen.getAllDisplays().map(d=>({display:d,source:sources.find(s=>s.display_id===String(d.id))})).filter(d=>d.source);
       if(!displays.length||nonce!==generation||!win||win.isDestroyed())return callback(null);
       const primary=screen.getPrimaryDisplay().id;
-      const durationLabel=duration===30*60000?'30 minutes':(duration/3600000)+' hour'+(duration===3600000?'':'s');
+      const durationLabel=duration===Infinity?'Unlimited':duration===30*60000?'30 minutes':(duration/3600000)+' hour'+(duration===3600000?'':'s');
       const labels=displays.map(({display:d},i)=>(control?'Control ':'Share ')+(d.label||'Display '+(i+1))+(d.id===primary?' (primary)':'')+' · '+d.size.width+'×'+d.size.height);
-      const result=await dialog.showMessageBox(win,{type:'warning',title:control?'Allow remote control for '+durationLabel+'?':'Share a display?',message:control?'Select a display to share and allow the verified device to use your keyboard and mouse.':'Choose the Windows display to share with the paired device.',detail:(control?'Verified device '+person.locator+'\nFingerprint: '+person.fingerprint+'\nStay at this PC. Stop with Ctrl+Shift+F12. A disconnected session may resume from this verified device until the end of this '+durationLabel+' approval. The timer does not reset on reconnect. You can stop at any time. New sessions require local approval.':'Only approve a request you expect.')+(req.audioRequested&&process.platform==='win32'?'\nSystem sound will also be shared (all Windows playback audio, not the microphone).':'\nNo audio will be captured.'),...(control?{checkboxLabel:'Remember this verified device in Windows',checkboxChecked:true}:{}),buttons:['Cancel',...labels],defaultId:0,cancelId:0});
+      const result=await dialog.showMessageBox(win,{type:'warning',title:control?(duration===Infinity?'Allow remote control with no time limit?':'Allow remote control for '+durationLabel+'?'):'Share a display?',message:control?'Select a display to share and allow the verified device to use your keyboard and mouse.':'Choose the Windows display to share with the paired device.',detail:(control?'Verified device '+person.locator+'\nFingerprint: '+person.fingerprint+'\nStay at this PC. Press Windows+S on this keyboard to stop immediately (Ctrl+Shift+F12 also works). '+(duration===Infinity?'No automatic time limit while connected. Reconnect is allowed for only 5 minutes after a disconnect.':'A disconnected session may resume from this verified device until the end of this '+durationLabel+' approval. The timer does not reset on reconnect.')+' You can stop at any time. New sessions require local approval.':'Only approve a request you expect.')+(req.audioRequested&&process.platform==='win32'?'\nSystem sound will also be shared (all Windows playback audio, not the microphone).':'\nNo audio will be captured.'),...(control?{checkboxLabel:'Remember this verified device in Windows',checkboxChecked:true}:{}),buttons:['Cancel',...labels],defaultId:0,cancelId:0});
       const selected=displays[result.response-1];
       if(!selected||nonce!==generation||!win||win.isDestroyed())return callback(null);
       if(control){
@@ -73,20 +73,32 @@ app.whenReady().then(async()=>{
       const child=spawn(exe,[bounds.x,bounds.y,bounds.width,bounds.height].map(String),{stdio:['pipe','pipe','ignore'],windowsHide:true,shell:false});
       helper=child;
       const status=createInterface({input:child.stdout,crlfDelay:Infinity});
+      // Do not enable control unless the native physical-key emergency hook
+      // has installed successfully. A failed or exited helper fails closed.
+      const ready=new Promise((resolve,reject)=>{
+        const timeout=setTimeout(()=>done(Error('Emergency shortcut unavailable')),5000);
+        function done(error){clearTimeout(timeout);status.off('line',onLine);child.off('exit',onExit);child.off('error',done);error?reject(error):resolve();}
+        function onLine(line){if(line==='ready')done();}
+        function onExit(){done(Error('Input helper stopped before ready'));}
+        status.on('line',onLine);child.once('exit',onExit);child.once('error',done);
+      });
       status.on('line',line=>{
-        if(helper!==child||!active||pausedUntil||!remainingSession(leaseEndsAt)||!win||win.isDestroyed())return;
+        if(helper!==child)return;
+        if(line==='emergency-stop'){stop();return;}
+        if(!active||pausedUntil||!remainingSession(leaseEndsAt)||!win||win.isDestroyed())return;
         if(line==='mouse-lock:1'||line==='mouse-lock:0')win.webContents.send('control:mouse-lock',line==='mouse-lock:1');
       });
       child.once('exit',()=>status.close());
       child.stdin.on('error',()=>{if(helper===child)stop()});
+      child.on('error',()=>{if(helper===child)stop()});
       child.on('exit',()=>{if(helper===child)stop()});
-      await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});
+      await ready;
       if(helper!==child||nonce!==generation){child.stdin.end();return false;}
       active=true;activePeer=person;rateTime=0;count=0;
       if(remember){try{trust.remember(person.key)}catch{win.webContents.send('control:trust-error');}}
       win.webContents.send('control:trust-changed');
-      win.setAlwaysOnTop(true);win.setTitle('CONTROL ACTIVE — Ctrl+Shift+F12 to stop');
-      leaseEndsAt=Date.now()+duration;lease=setTimeout(()=>stop(),duration);return {remainingMs:remainingSession(leaseEndsAt)};
+      win.setAlwaysOnTop(true);win.setTitle('CONTROL ACTIVE — Win+S to stop');
+      leaseEndsAt=Date.now()+duration;if(Number.isFinite(duration))lease=setTimeout(()=>stop(),duration);return sessionStatus(leaseEndsAt);
     }catch{stop();return false}finally{starting=false}
   });
   ipcMain.on('control:pause',e=>{
@@ -94,14 +106,14 @@ app.whenReady().then(async()=>{
     if(!remainingSession(leaseEndsAt)){stop();return;}
     pausedUntil=pauseDeadline(leaseEndsAt);verifiedPeer=null;challenges.clear();
     try{helper.stdin.write(JSON.stringify({type:'release'})+'\n')}catch{stop();return;}
-    win.setTitle('CONTROL PAUSED — Ctrl+Shift+F12 to stop');
+    win.setTitle('CONTROL PAUSED — Win+S to stop');
     pauseTimer=setTimeout(()=>stop(),Math.max(0,pausedUntil-Date.now()));
   });
   ipcMain.handle('control:resume',e=>{
     if(!local(e)||!active||!helper||!pausedUntil||Date.now()>=pausedUntil||!verifiedPeer||Date.now()>=verifiedPeer.expires||verifiedPeer.key!==activePeer?.key||verifiedPeer.locator!==activePeer?.locator)return false;
     if(!remainingSession(leaseEndsAt)){stop();return false;}
     clearTimeout(pauseTimer);pausedUntil=0;verifiedPeer=null;
-    win.setTitle('CONTROL ACTIVE — Ctrl+Shift+F12 to stop');return {remainingMs:remainingSession(leaseEndsAt)};
+    win.setTitle('CONTROL ACTIVE — Win+S to stop');return sessionStatus(leaseEndsAt);
   });
   ipcMain.on('control:input',(e,event)=>{
     if(!local(e)||!active||!helper||pausedUntil)return;

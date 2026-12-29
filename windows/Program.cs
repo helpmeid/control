@@ -20,7 +20,48 @@ internal static class Program {
     struct KeyboardInput {
         public ushort VirtualKey,Scan; public uint Flags,Time; public UIntPtr Extra;
     }
-    static bool Submit(Input input) => SendInput(1,new[]{input},Marshal.SizeOf<Input>())==1;
+    static readonly object inputGate=new();
+    static int emergencyStopped;
+    static bool releasing;
+    static bool Submit(Input input) => (releasing||Volatile.Read(ref emergencyStopped)==0)&&SendInput(1,new[]{input},Marshal.SizeOf<Input>())==1;
+    // Observe only physical keyboard events on the local Windows desktop.
+    // Win+S is reserved by Windows, so RegisterHotKey/globalShortcut cannot
+    // reliably claim it. Let the OS handle the shortcut normally as well.
+    const int WH_KEYBOARD_LL=13;
+    const uint WM_KEYDOWN=0x100,WM_KEYUP=0x101,WM_SYSKEYDOWN=0x104,WM_SYSKEYUP=0x105,LLKHF_INJECTED=0x10;
+    [StructLayout(LayoutKind.Sequential)]
+    struct KeyboardHookData { public uint VkCode,ScanCode,Flags,Time; public UIntPtr Extra; }
+    delegate IntPtr KeyboardHook(int code,IntPtr message,IntPtr data);
+    [DllImport("user32.dll",SetLastError=true)] static extern IntPtr SetWindowsHookEx(int id,KeyboardHook callback,IntPtr module,uint thread);
+    [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hook,int code,IntPtr message,IntPtr data);
+    [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr hook);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] static extern IntPtr GetModuleHandle(string? module);
+    static readonly KeyboardHook keyboardCallback=OnKeyboard;
+    static bool leftWin,rightWin;
+    static IntPtr OnKeyboard(int code,IntPtr message,IntPtr data) {
+        if(code>=0) {
+            var key=Marshal.PtrToStructure<KeyboardHookData>(data);
+            if((key.Flags&LLKHF_INJECTED)==0) {
+                uint type=unchecked((uint)message.ToInt64());
+                bool down=type==WM_KEYDOWN||type==WM_SYSKEYDOWN;
+                bool up=type==WM_KEYUP||type==WM_SYSKEYUP;
+                if(down||up) {
+                    if(key.VkCode==0x5b)leftWin=down;
+                    if(key.VkCode==0x5c)rightWin=down;
+                    if(down&&key.VkCode==0x53&&(leftWin||rightWin)&&Interlocked.Exchange(ref emergencyStopped,1)==0) {
+                        // Close the native input gate before notifying Electron.
+                        // Do not wait for SendInput or pipe I/O in the hook callback.
+                        ThreadPool.QueueUserWorkItem(_=>{
+                            lock(inputGate)Release();
+                            try {Console.WriteLine("emergency-stop");} catch {}
+                            Environment.Exit(0);
+                        });
+                    }
+                }
+            }
+        }
+        return CallNextHookEx(IntPtr.Zero,code,message,data);
+    }
     static bool SendMouse(uint flags,uint data=0,int x=0,int y=0) => Submit(new Input {
         Type=0,Data=new InputData { Mouse=new MouseInput { Flags=flags,Data=data,X=x,Y=y } }
     });
@@ -91,8 +132,11 @@ internal static class Program {
         }});
     }
     static void Release() {
-        foreach(byte key in held)SendKey(key,false);
-        held.Clear();foreach(int b in buttons)SendMouse(upFlags[b]);buttons.Clear();
+        releasing=true;
+        try {
+            foreach(byte key in held)SendKey(key,false);
+            held.Clear();foreach(int b in buttons)SendMouse(upFlags[b]);buttons.Clear();
+        } finally {releasing=false;}
     }
     static bool Move(JsonElement e) {
         double x=e.GetProperty("x").GetDouble(),y=e.GetProperty("y").GetDouble();
@@ -157,15 +201,35 @@ internal static class Program {
         if(args.Length!=4||!int.TryParse(args[0],out int x)||!int.TryParse(args[1],out int y)||!int.TryParse(args[2],out int w)||!int.TryParse(args[3],out int h)||w<=0||h<=0)return;
         selectedBounds=new System.Drawing.Rectangle(x,y,w,h);
         if(!Screen.AllScreens.Any(s=>s.Bounds==selectedBounds))return;
-        var watcher=new Thread(WatchMouseLock) { IsBackground=true };watcher.Start();
+        // Keep the hook on the STA message-pump thread, independent of the
+        // incoming controller's input and the Electron window's focus.
+        IntPtr hook=SetWindowsHookEx(WH_KEYBOARD_LL,keyboardCallback,GetModuleHandle(null),0);
+        if(hook==IntPtr.Zero)return; // Never permit control without the emergency hook.
+        try {
+            Console.WriteLine("ready");
+            var watcher=new Thread(WatchMouseLock) { IsBackground=true };watcher.Start();
+            var inputWorker=new Thread(ReadInput) { IsBackground=true };
+            inputWorker.SetApartmentState(ApartmentState.STA);
+            inputWorker.Start();
+            Application.Run();
+        } finally {UnhookWindowsHookEx(hook);}
+    }
+    static void ReadInput() {
         try {
             string? line;
-            while((line=Console.ReadLine())!=null) {
+            while(Volatile.Read(ref emergencyStopped)==0&&(line=Console.ReadLine())!=null) {
                 if(line.Length>512)break;
-                try {using var doc=JsonDocument.Parse(line);Handle(doc.RootElement);}
-                catch {break;}
+                try {
+                    using var doc=JsonDocument.Parse(line);
+                    lock(inputGate) {
+                        if(Volatile.Read(ref emergencyStopped)!=0)break;
+                        Handle(doc.RootElement);
+                    }
+                } catch {break;}
             }
-        } finally {Release();}
+        } finally {
+            lock(inputGate)Release();
+            Environment.Exit(0);
+        }
     }
 }
-
